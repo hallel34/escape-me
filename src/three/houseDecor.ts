@@ -290,15 +290,7 @@ export function buildArchitecture(scene: THREE.Scene): void {
   curtain(-6.34, -0.1, Math.PI / 2, 1.1);
   curtain(-2.3, -4.84, 0, 1.1);
 
-  /* ---- ceiling: living-room beams + cove strips in hero rooms ---- */
-  [-5.6, -3.85, -2.1].forEach((bx) => {
-    box(g, 0.18, 0.15, 5.7, bx, 2.62, -2.1, M.darkWood, { shadow: true });
-  });
-  // cove strips (thin ledge at wall tops) — living + kitchen north/east runs
-  box(g, 5.3, 0.05, 0.09, -3.85, 2.6, -4.9, M.trim);
-  box(g, 5.3, 0.05, 0.09, -3.85, 2.6, 0.72, M.trim);
-  box(g, 7.7, 0.05, 0.09, 2.65, 2.6, -4.9, M.trim);
-  box(g, 0.09, 0.05, 4.2, 6.42, 2.6, -2.9, M.trim);
+  // (v8: ceiling beams / cove strips removed — plain white ceilings like the reference home)
 }
 
 /* ================================================================== */

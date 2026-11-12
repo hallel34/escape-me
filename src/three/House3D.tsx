@@ -74,6 +74,14 @@ import toiletUrl from '../assets/models/toilet.glb?url';
 import washingMachineUrl from '../assets/models/washing-machine.glb?url';
 import doorUrl from '../assets/models/door.glb?url';
 
+/* v8 baked lighting (optional): tools/bake produces src/assets/baked/arch.glb
+   (walls/floors/ceiling with a lightmap UV) + lightmap.jpg. If the files are
+   missing the house simply renders with real-time lights as before. */
+const BAKED = import.meta.glob('../assets/baked/*', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const bakedUrl = (file: string): string | undefined => BAKED[`../assets/baked/${file}`];
+/** bake.py stores lighting * 0.5; MeshBasicMaterial divides the lightmap by PI. */
+const LIGHTMAP_INTENSITY = Math.PI / 0.5;
+
 /* ------------------------------------------------------------------ */
 /* Props contract (consumed by Player.tsx — do not change)             */
 /* ------------------------------------------------------------------ */
@@ -234,81 +242,54 @@ function applyFinalLocked(rig: FinalRig, locked: boolean): void {
 /* Small procedural textures                                           */
 /* ------------------------------------------------------------------ */
 function makeWindowTexture(): THREE.CanvasTexture {
-  // Daylight through a sheer curtain: bright hazy sky, soft out-of-focus
-  // greenery and a neighbouring roofline. (v6 painted a cartoon night sky.)
+  // Night outside (the reference home is lit from inside): dark glass, a few
+  // distant lights and a faint warm reflection of the room.
   const c = document.createElement('canvas');
   c.width = 256; c.height = 288;
   const ctx = c.getContext('2d');
   if (ctx) {
     const g = ctx.createLinearGradient(0, 0, 0, 288);
-    g.addColorStop(0, '#cfe3f5');
-    g.addColorStop(0.55, '#eef4f8');
-    g.addColorStop(1, '#f7f3e6');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 256, 288);
-    ctx.filter = 'blur(7px)';
-    ctx.fillStyle = 'rgba(214,205,190,0.9)';
-    ctx.fillRect(150, 170, 130, 130);
-    ctx.fillStyle = 'rgba(176,96,74,0.55)';
-    ctx.beginPath(); ctx.moveTo(140, 172); ctx.lineTo(205, 132); ctx.lineTo(270, 172); ctx.closePath(); ctx.fill();
-    const blobs: [number, number, number, string][] = [
-      [40, 190, 62, 'rgba(96,138,84,0.85)'], [92, 215, 48, 'rgba(120,160,96,0.8)'],
-      [10, 240, 60, 'rgba(78,120,74,0.85)'], [128, 250, 44, 'rgba(110,150,90,0.8)'], [230, 262, 50, 'rgba(100,142,86,0.8)'],
-    ];
-    blobs.forEach(([bx, by, br, col]) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill(); });
-    ctx.filter = 'none';
-    // sheer curtain haze + faint vertical folds
-    ctx.fillStyle = 'rgba(255,255,255,0.34)';
-    ctx.fillRect(0, 0, 256, 288);
-    for (let x = 0; x < 256; x += 13) {
-      ctx.fillStyle = x % 26 === 0 ? 'rgba(255,255,255,0.16)' : 'rgba(170,180,190,0.07)';
-      ctx.fillRect(x, 0, 6, 288);
+    g.addColorStop(0, '#05070c'); g.addColorStop(0.7, '#0a0d14'); g.addColorStop(1, '#0d0f14');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 288);
+    ctx.filter = 'blur(1.2px)';
+    for (let i = 0; i < 16; i++) {
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(255,214,150,0.8)' : 'rgba(210,225,255,0.55)';
+      ctx.fillRect(10 + ((i * 53) % 236), 150 + ((i * 29) % 60), 2.2, 2.2);
     }
+    ctx.filter = 'blur(26px)';
+    ctx.fillStyle = 'rgba(255,225,180,0.10)';
+    ctx.fillRect(40, 30, 150, 110);
+    ctx.filter = 'none';
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-/**
- * Subtle warm plaster for interior walls (visual fix pass) — replaces the
- * distressed PHOTO.wall brick/stone look with a normal home finish:
- * warm off-white #f2e7d3, very faint low-contrast speckle noise and a
- * barely-visible vertical soft variation. Tiled ~ every 2 m by wallMatFor.
- */
-function makePlasterTexture(): THREE.CanvasTexture {
+/** Beige ceramic floor tile, 4x4 tiles per texture, thin grout, subtle per-tile variation. */
+function makeTileTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 256; c.height = 256;
+  c.width = 512; c.height = 512;
   const ctx = c.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#f2e7d3';
-    ctx.fillRect(0, 0, 256, 256);
-    // barely-visible vertical soft variation (wide translucent bands)
-    for (let x = 0; x < 256; x += 32) {
-      const light = (x / 32) % 2 === 0;
-      ctx.fillStyle = light ? 'rgba(255,252,244,0.05)' : 'rgba(214,192,158,0.05)';
-      ctx.fillRect(x, 0, 32, 256);
-    }
-    const grad = ctx.createLinearGradient(0, 0, 256, 0);
-    grad.addColorStop(0, 'rgba(255,255,255,0.04)');
-    grad.addColorStop(0.5, 'rgba(190,168,132,0.03)');
-    grad.addColorStop(1, 'rgba(255,255,255,0.04)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 256, 256);
-    // very faint low-contrast noise speckles
-    for (let i = 0; i < 5200; i++) {
-      const sx = Math.random() * 256; const sy = Math.random() * 256;
-      ctx.fillStyle = Math.random() > 0.5
-        ? 'rgba(120,100,70,0.045)'
-        : 'rgba(255,255,255,0.05)';
-      ctx.fillRect(sx, sy, 1.2, 1.2);
+    ctx.fillStyle = '#b9a88e'; ctx.fillRect(0, 0, 512, 512);
+    let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let ty = 0; ty < 4; ty++) for (let tx = 0; tx < 4; tx++) {
+      const v = Math.round((rnd() - 0.5) * 9);
+      ctx.fillStyle = `rgb(${226 + v},${208 + v},${180 + v})`;
+      ctx.fillRect(tx * 128 + 1.5, ty * 128 + 1.5, 125, 125);
+      for (let k = 0; k < 26; k++) {
+        ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,248,232,0.10)' : 'rgba(150,120,85,0.07)';
+        ctx.beginPath();
+        ctx.ellipse(tx * 128 + 8 + rnd() * 112, ty * 128 + 8 + rnd() * 112, 6 + rnd() * 22, 3 + rnd() * 9, rnd() * 3.14, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 4;
+  tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -453,15 +434,17 @@ export default function House3D(props: House3DProps) {
     scene.add(spot.target);
 
     /* ---- shared materials / textures ---- */
-    const wallTexBase = makePlasterTexture();
-    const wallMatFor = (len: number) => {
-      const t = wallTexBase.clone();
-      t.needsUpdate = true;
-      // plaster tile repeats ~ every 2 m (wall height 2.7 m -> 1.35 vertically)
-      t.repeat.set(Math.max(1, len / 2), 1.35);
-      return new THREE.MeshStandardMaterial({ map: t, roughness: 0.95 });
-    };
-    const ceilMat = new THREE.MeshStandardMaterial({ color: 0xead9bd, roughness: 1 });
+    /* v8: the architecture (walls / floors / ceiling) lives in one named group so
+       it can be exported, light-baked in Blender (tools/bake) and swapped for the
+       baked mesh at runtime. Named materials are how the baked mesh finds its albedo. */
+    const arch = new THREE.Group();
+    arch.name = 'ARCH';
+    scene.add(arch);
+    const archMats = new Map<string, THREE.MeshStandardMaterial>();
+    const namedMat = (name: string, m: THREE.MeshStandardMaterial) => { m.name = name; archMats.set(name, m); return m; };
+    const wallMat = namedMat('wall', new THREE.MeshStandardMaterial({ color: 0xf2efe8, roughness: 0.92 }));
+    const wallMatFor = (_len: number) => wallMat;
+    const ceilMat = namedMat('ceil', new THREE.MeshStandardMaterial({ color: 0xf6f4ef, roughness: 1 }));
     const colliders: AABB[] = [];
     const WALL_H = 2.7;
     const WALL_T = 0.15;
@@ -473,7 +456,7 @@ export default function House3D(props: House3DProps) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       m.position.set(x, y, z);
       if (opts.shadow) { m.castShadow = true; m.receiveShadow = true; }
-      scene.add(m);
+      (mat === wallMat ? arch : scene).add(m);
       if (opts.collide) colliders.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
       return m;
     };
@@ -533,29 +516,32 @@ export default function House3D(props: House3DProps) {
     wallRunX(2.0, 3.4, 6.5, [{ c: 5.6, w: 0.95, top: 2.1 }]);
 
     /* ---- floors / ceiling / outside ---- */
-    const floorFor = (rect: Rect, texUrl: string, tile: number, y: number) => {
+    const tileTexBase = makeTileTexture();
+    const floorFor = (name: string, rect: Rect, texUrl: string | null, tile: number, y: number) => {
       const w = rect.x1 - rect.x0; const d = rect.z1 - rect.z0;
+      let map: THREE.Texture;
+      if (texUrl) map = makePhotoTexture(texUrl, { repeat: [w / tile, d / tile] });
+      else { map = tileTexBase.clone(); map.needsUpdate = true; map.repeat.set(w / tile, d / tile); }
       const f = new THREE.Mesh(
         new THREE.PlaneGeometry(w, d),
-        new THREE.MeshStandardMaterial({ map: makePhotoTexture(texUrl, { repeat: [w / tile, d / tile] }), roughness: 0.7 }),
+        namedMat(`floor_${name}`, new THREE.MeshStandardMaterial({ map, roughness: 0.45 })),
       );
       f.rotation.x = -Math.PI / 2;
       f.position.set((rect.x0 + rect.x1) / 2, y, (rect.z0 + rect.z1) / 2);
       f.receiveShadow = true;
-      scene.add(f);
+      arch.add(f);
     };
-    floorFor(ROOM_RECTS.living, PHOTO.floor, 2.2, 0);
-    floorFor(ROOM_RECTS.kitchen, kitchenTileUrl, 1.6, 0.004);
-    floorFor(ROOM_RECTS.entrance, PHOTO.floor, 2.2, 0.002);
-    floorFor(ROOM_RECTS.hallway, PHOTO.floor, 2.2, 0.002);
-    floorFor(ROOM_RECTS.bedroom1, PHOTO.floor, 2.2, 0);
-    floorFor(ROOM_RECTS.bedroom2, PHOTO.floor, 2.2, 0);
-    floorFor(ROOM_RECTS.bathroom, bathroomTileUrl, 1.4, 0.004);
+    // one beige ceramic tile through the whole home (4x4 tiles of 45 cm per texture)
+    (['living', 'kitchen', 'entrance', 'hallway', 'bedroom1', 'bedroom2'] as RoomId[]).forEach((r, i) => {
+      floorFor(r, ROOM_RECTS[r], null, 1.8, (i % 3) * 0.002);
+    });
+    floorFor('bathroom', ROOM_RECTS.bathroom, bathroomTileUrl, 1.4, 0.004);
+    void kitchenTileUrl;
 
     const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(13, 10), ceilMat);
     ceiling.rotation.x = Math.PI / 2;
     ceiling.position.set(0, WALL_H, 0);
-    scene.add(ceiling);
+    arch.add(ceiling);
 
     const outside = new THREE.Mesh(
       new THREE.PlaneGeometry(80, 80),
@@ -563,6 +549,7 @@ export default function House3D(props: House3DProps) {
     );
     outside.rotation.x = -Math.PI / 2;
     outside.position.y = -0.05;
+    outside.userData.noExport = true;
     scene.add(outside);
 
     /* bathroom tile wainscot (lower walls) — v6: Poly Haven subway-tile PBR */
@@ -599,7 +586,7 @@ export default function House3D(props: House3DProps) {
       const g = new THREE.Group();
       const pane = new THREE.Mesh(
         new THREE.PlaneGeometry(w, h),
-        new THREE.MeshBasicMaterial({ map: windowTex, toneMapped: false }),
+        new THREE.MeshBasicMaterial({ map: windowTex }),
       );
       pane.position.z = 0.02;
       g.add(pane);
@@ -615,7 +602,7 @@ export default function House3D(props: House3DProps) {
       mkBar(0.045, h, 0, 0);
       mkBar(w, 0.045, 0, 0);
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: glowTex, transparent: true, opacity: 0.22, color: 0xdfeaff,
+        map: glowTex, transparent: true, opacity: 0, color: 0xdfeaff,
         blending: THREE.AdditiveBlending, depthWrite: false,
       }));
       glow.scale.set(w * 2.2, h * 2.2, 1);
@@ -700,6 +687,35 @@ export default function House3D(props: House3DProps) {
 
     const buildAll = async () => {
       const loader = new GLTFLoader();
+      /* ---- baked architecture: swap the real-time-lit shell for the light-baked one ---- */
+      const archUrl = bakedUrl('arch.glb'); const lmUrl = bakedUrl('lightmap.jpg');
+      if (archUrl && lmUrl) {
+        try {
+          const [gltf, lm] = await Promise.all([loader.loadAsync(archUrl), new THREE.TextureLoader().loadAsync(lmUrl)]);
+          lm.flipY = false; lm.channel = 1; lm.colorSpace = THREE.SRGBColorSpace;
+          lm.anisotropy = 4;
+          gltf.scene.traverse((o) => {
+            const mesh = o as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            const name = (mesh.material as THREE.Material).name.replace(/\.\d+$/, '');
+            const base = archMats.get(name);
+            mesh.material = new THREE.MeshBasicMaterial({
+              map: base?.map ?? null, color: base ? base.color : new THREE.Color(0xffffff),
+              lightMap: lm, lightMapIntensity: LIGHTMAP_INTENSITY,
+            });
+          });
+          gltf.scene.userData.noExport = true;
+          scene.add(gltf.scene);
+          arch.visible = false;
+          // shadows are in the lightmap now: no real-time shadow pass at all
+          renderer.shadowMap.enabled = false;
+          spot.castShadow = false;
+          spot.intensity = 0;
+        } catch (err) {
+          console.warn('[House3D] baked architecture failed — using real-time shell', err);
+        }
+      }
+      if (disposed) return;
       await Promise.all(Object.entries(MODEL_URLS).map(async ([key, url]) => {
         try {
           const gltf = await loader.loadAsync(url);
@@ -1039,12 +1055,21 @@ export default function House3D(props: House3DProps) {
       Object.values(ROOM_CENTERS).forEach(([cx, cz]) => {
         // living room gets the Poly Haven pendant instead of the Kenney lamp
         if (cx === -3.85 && cz === -2.1) return;
-        place('ceilingLamp', { x: cx, z: cz, y: 2.19, s: 2.2, fb: [0.26, 0.5, 0.26] });
+        // flush round ceiling fixture (the reference home's lighting)
+        const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.035, 28),
+          new THREE.MeshStandardMaterial({ color: 0xe9e6df, roughness: 0.5 }));
+        rim.position.set(cx, WALL_H - 0.018, cz);
+        scene.add(rim);
+        const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.02, 28),
+          new THREE.MeshBasicMaterial({ color: 0xfff4de, toneMapped: false }));
+        disc.position.set(cx, WALL_H - 0.045, cz);
+        disc.userData.noExport = true;
+        scene.add(disc);
         const cg = new THREE.Sprite(new THREE.SpriteMaterial({
-          map: glowTex, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false,
+          map: glowTex, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false,
         }));
-        cg.scale.set(1.5, 1.5, 1);
-        cg.position.set(cx, 2.12, cz);
+        cg.scale.set(1.1, 1.1, 1);
+        cg.position.set(cx, WALL_H - 0.08, cz);
         scene.add(cg);
       });
 
@@ -1094,6 +1119,7 @@ export default function House3D(props: House3DProps) {
           scene.add(g);
           node = pivot;
         }
+        node.userData.noExport = true; // dynamic: must not bake a shadow
         doorRigs.push({ node, latch: false, open01: 0, swing, cx, cz, aabb });
       };
       addDoor(-3.8, 0.8, 0, -1, { x0: -4.28, x1: -3.32, z0: 0.71, z1: 0.89 }); // living<->bedroom1
@@ -1442,10 +1468,30 @@ export default function House3D(props: House3DProps) {
         teleportToHotspot(room: RoomId, hotspot: string): void;
         interact(): void;
         unreachable(): string[];
+        exportGLB(): Promise<string>;
         prompt(): string | null;
         pos(): { x: number; z: number; room: RoomId };
       }
+      const exportGLB = async (): Promise<string> => {
+        const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
+        const hidden: THREE.Object3D[] = [];
+        scene.traverse((o) => {
+          const skip = (o as THREE.Light).isLight || (o as THREE.Sprite).isSprite || o.userData.noExport === true;
+          if (skip && o.visible) { o.visible = false; hidden.push(o); }
+        });
+        rigs.stages.forEach((r) => { if (r.group.visible) { r.group.visible = false; hidden.push(r.group); } });
+        rigs.pickups.forEach((r) => { if (r.group.visible) { r.group.visible = false; hidden.push(r.group); } });
+        if (rigs.final && rigs.final.group.visible) { rigs.final.group.visible = false; hidden.push(rigs.final.group); }
+        const archWas = arch.visible; arch.visible = true;
+        const buf = await new GLTFExporter().parseAsync(scene, { binary: true, onlyVisible: true, maxTextureSize: 256 }) as ArrayBuffer;
+        hidden.forEach((o) => { o.visible = true; });
+        arch.visible = archWas;
+        const bytes = new Uint8Array(buf); let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        return btoa(bin);
+      };
       const dbg: HouseDebug = {
+        exportGLB,
         teleport(room: RoomId) {
           const [cx, cz] = ROOM_CENTERS[room];
           const [fx, fz] = ROOM_FOCAL[room];
