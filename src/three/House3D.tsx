@@ -80,7 +80,7 @@ import doorUrl from '../assets/models/door.glb?url';
 const BAKED = import.meta.glob('../assets/baked/*', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const bakedUrl = (file: string): string | undefined => BAKED[`../assets/baked/${file}`];
 /** bake.py stores lighting * 0.5; MeshBasicMaterial divides the lightmap by PI. */
-const LIGHTMAP_INTENSITY = Math.PI / 0.5;
+const LIGHTMAP_INTENSITY = (Math.PI / 0.5) * 0.8;
 
 /* ------------------------------------------------------------------ */
 /* Props contract (consumed by Player.tsx — do not change)             */

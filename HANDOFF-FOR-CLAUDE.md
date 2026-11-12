@@ -48,3 +48,15 @@ The owner played v6 on his Android phone and rejected it ("על הפנים"). Hi
 - Lighting is unbaked: 7 point lights + 1 shadow spot. Baked lightmaps / AO would be the biggest remaining realism win.
 - Windows are textured planes (no real openings / sun shafts). Hallway is only 1.6 m wide.
 - Mini-games, creator flow, scoring were not touched.
+
+---
+
+## v8 (2026-11-12) — baked global illumination (branch `v8-baked-lighting`)
+
+Owner's reference is an Unreal walkthrough of a real Israeli home (GI-lit, night, beige tile floor, white walls, flush ceiling lights). v8 moves toward it:
+
+- **Bake pipeline** (`tools/bake/`): `run.sh` exports the live Three.js scene (`__escapeHouse.exportGLB()`), bakes diffuse direct+indirect light for walls/floors/ceiling in Blender Cycles (`bake.py`, needs `pip install bpy`), denoises with OIDN (`denoise.py`, `pip install oidn`, `apt install libtbb12`) and installs `src/assets/baked/{arch.glb,lightmap.jpg}`. ~6 min on 4 CPU cores at 2048px / 48 spp. **Re-run after any furniture/layout/light change** (furniture shadows are in the lightmap). Light fixtures are listed in `bake.py`.
+- Runtime: if the baked files exist, the real-time shell is hidden and the baked mesh (MeshBasicMaterial + lightMap on UV1) is shown; real-time shadows are switched off (cheaper on phones). Without the files the house falls back to real-time lights.
+- Art direction: beige ceramic tile everywhere, plain white walls/ceiling, flush ceiling fixtures, night windows; ceiling beams removed.
+
+**Gap to the reference that remains:** furniture is still lit in real time (no GI on it), and Kenney low-poly pieces remain (kitchen, fridge, wardrobes, beds, bathroom, doors, bookshelf units). Next: replace those models, then bake furniture lighting too (per-object lightmaps or vertex AO).
