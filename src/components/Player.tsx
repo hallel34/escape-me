@@ -1,12 +1,14 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import type { GameConfig, StageApi, StageResult, StageType } from '../types';
+import type { GameConfig, StageApi, StageContent, StageResult, StageType } from '../types';
 import { PAR_SECONDS } from '../types';
 import { STAGE_META } from '../stages/registry';
 import { Clapper, ScreenTitle } from './ui';
 import HouseList2D from './HouseList2D';
 import InRoomPuzzle from './InRoomPuzzle';
-import { defaultWorld } from '../store';
+import { SAVE_ERROR_TEXT, clearSession, defaultWorld, gameId, loadSession, saveSession } from '../store';
+import type { SessionState, StageCarry } from '../store';
+import { deepFill } from '../validation';
 import { hotspotDef, roomLabel } from '../world/catalog';
 import { buzz, exitFullscreen, feedbackBuzz, needsOrientationPermission, probeCamera, releaseWakeLock, requestOrientationPermission, requestWakeLock, tryFullscreen } from '../lib/device';
 import { isWebGLAvailable } from '../lib/webgl';
@@ -24,9 +26,21 @@ function fmt(sec: number): string {
 }
 
 export default function Player({ config, onBack }: { config: GameConfig; onBack: () => void }) {
+  /* v10: progress is a per-game SESSION in localStorage (QA-05). Refresh, closing the tab or
+     going back to the menu never erases it; only an explicit "התחל מחדש" does. */
+  const gid = useMemo(() => gameId(config), [config]);
+  const saved = useMemo<SessionState | null>(() => loadSession(gid), [gid]);
+  const resumable = !!saved && !saved.finished && saved.results.length + saved.inventory.length + Object.keys(saved.carry).length > 0;
   const [phase, setPhase] = useState<Phase>('intro');
   const [stageIdx, setStageIdx] = useState(0);
-  const [results, setResults] = useState<StageResult[]>([]);
+  const [results, setResults] = useState<StageResult[]>(() => (saved && !saved.finished ? saved.results.filter((r) => config.stageOrder.includes(r.type)) : []));
+  const [prefer2D, setPrefer2D] = useState<boolean>(() => !!saved?.prefer2D);
+  const [finished, setFinished] = useState(false);
+  const carryRef = useRef<Partial<Record<StageType, StageCarry>>>(saved && !saved.finished ? { ...saved.carry } : {});
+  const playSecondsRef = useRef<number>(saved && !saved.finished ? saved.playSeconds : 0);
+  const [carryTick, setCarryTick] = useState(0);
+  const [playTick, setPlayTick] = useState(0);
+  const saveWarned = useRef(false);
   const [elapsed, setElapsed] = useState(0);
   const [hintsUsed, setHintsUsed] = useState(0);
   const [shownHint, setShownHint] = useState<string | null>(null);
@@ -37,11 +51,11 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
   const [camStatus, setCamStatus] = useState<PermStatus>('unknown');
   const [compassStatus, setCompassStatus] = useState<PermStatus>('unknown');
   // v5 world state
-  const [inventory, setInventory] = useState<string[]>([]);
-  const [takenPickups, setTakenPickups] = useState<string[]>([]);
+  const [inventory, setInventory] = useState<string[]>(() => (saved && !saved.finished ? saved.inventory : []));
+  const [takenPickups, setTakenPickups] = useState<string[]>(() => (saved && !saved.finished ? saved.takenPickups : []));
   const [notice, setNotice] = useState<string | null>(null);
   /* v9.1: every item keeps its note (e.g. the code on the fridge note) and can be re-read from the bag */
-  const [itemNotes, setItemNotes] = useState<Record<string, string>>({});
+  const [itemNotes, setItemNotes] = useState<Record<string, string>>(() => (saved && !saved.finished ? saved.itemNotes : {}));
   const [inspect, setInspect] = useState<string | null>(null);
 
   const pointsRef = useRef(0);
@@ -54,13 +68,14 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
 
   const webglOk = useMemo(() => isWebGLAvailable(), []);
   const world = useMemo(
-    () => config.world ?? defaultWorld(config.celebrantName, config.stageOrder),
+    () => deepFill(config.world ?? defaultWorld(config.celebrantName, config.stageOrder), config.celebrantName),
     [config],
   );
 
   const type = config.stageOrder[stageIdx];
   const meta = STAGE_META[type];
-  const content = config.contents[type];
+  // `{שם}` in template text becomes the celebrant's name; free text is left exactly as written
+  const content = useMemo(() => deepFill(config.contents[type], config.celebrantName) as StageContent, [config, type]);
   const totalScore = useMemo(() => results.reduce((a, r) => a + r.score, 0), [results]);
   const totalTime = useMemo(() => results.reduce((a, r) => a + r.seconds, 0), [results]);
   const doneTypes = useMemo(() => new Set<StageType>(results.map((r) => r.type)), [results]);
@@ -91,9 +106,53 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
 
   useEffect(() => {
     if (phase !== 'playing' && phase !== 'inroom') return;
-    const id = window.setInterval(() => setElapsed((e) => e + 1), 1000);
+    // puzzle time does not run while the tab is in the background
+    const id = window.setInterval(() => { if (document.visibilityState === 'visible') setElapsed((e) => e + 1); }, 1000);
     return () => window.clearInterval(id);
   }, [phase, stageIdx, runId]);
+
+  /* total play time (wandering + puzzles), only while the game is on screen */
+  useEffect(() => {
+    if (phase === 'intro' || phase === 'permissions' || phase === 'final') return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      playSecondsRef.current += 1;
+      if (playSecondsRef.current % 5 === 0) setPlayTick((t) => t + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [phase]);
+
+  /* penalties, hints and time of an UNFINISHED stage survive leaving it (QA-08) */
+  const stashCarry = useCallback(() => {
+    if (finishedRef.current) return;
+    const t = config.stageOrder[stageIdxRef.current];
+    const prev = carryRef.current[t];
+    carryRef.current = {
+      ...carryRef.current,
+      [t]: { points: Math.min(0, pointsRef.current), hintsUsed: hintsRef.current, seconds: elapsedRef.current, attempts: prev?.attempts ?? 1 },
+    };
+    setCarryTick((n) => n + 1);
+  }, [config.stageOrder]);
+
+  useEffect(() => {
+    if (phase !== 'playing' && phase !== 'inroom') return;
+    const onHide = () => { if (document.visibilityState === 'hidden') stashCarry(); };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', stashCarry);
+    return () => { document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', stashCarry); };
+  }, [phase, stashCarry]);
+
+  /* persist the session on every meaningful change */
+  const started = phase !== 'intro' && phase !== 'permissions';
+  useEffect(() => {
+    if (!started && !resumable) return;
+    if (!started) return; // nothing new yet: keep the stored session untouched until the player continues or restarts
+    const r = saveSession({
+      v: 1, gameId: gid, results, inventory, takenPickups, itemNotes, carry: carryRef.current,
+      playSeconds: playSecondsRef.current, finished, prefer2D, updatedAt: Date.now(),
+    });
+    if (!r.ok && !saveWarned.current) { saveWarned.current = true; setNotice(`💾 ${SAVE_ERROR_TEXT[r.reason]}`); }
+  }, [gid, started, resumable, results, inventory, takenPickups, itemNotes, carryTick, playTick, finished, prefer2D]);
 
   const releaseSession = useCallback(() => {
     releaseWakeLock(wakeLockRef.current); wakeLockRef.current = null;
@@ -104,6 +163,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
 
   useEffect(() => {
     if (phase !== 'final') return;
+    setFinished(true);
     releaseSession();
     const fire = (x: number, delay: number) => window.setTimeout(() => {
       try { void confetti({ particleCount: 90, spread: 75, origin: { x, y: 0.6 } }); } catch { /* ignore */ }
@@ -117,21 +177,36 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     setLastGranted(null);
   }, []);
 
-  const startGame = useCallback(async () => {
-    tryFullscreen(document.documentElement);
-    wakeLockRef.current = await requestWakeLock();
-    setResults([]); setStageIdx(0); setRunId((r) => r + 1);
+  const wipeProgress = useCallback(() => {
+    clearSession(gid);
+    carryRef.current = {}; playSecondsRef.current = 0;
+    setResults([]); setStageIdx(0); setRunId((r) => r + 1); setFinished(false);
     setInventory([]); setTakenPickups([]); setItemNotes({}); setInspect(null); resetHousePose();
     resetStage();
+  }, [gid, resetStage]);
+
+  /** fresh = "התחל מחדש" (explicit); otherwise continue the stored session */
+  const startGame = useCallback(async (fresh: boolean) => {
+    tryFullscreen(document.documentElement);
+    wakeLockRef.current = await requestWakeLock();
+    if (fresh) wipeProgress(); else { setRunId((r) => r + 1); resetStage(); }
     setPhase('house');
-  }, [resetStage]);
+  }, [resetStage, wipeProgress]);
 
   const enterStage = useCallback((i: number) => {
     const t = config.stageOrder[i];
     if (doneTypes.has(t)) return;
     setStageIdx(i);
+    stageIdxRef.current = i;
     setRunId((r) => r + 1);
     resetStage();
+    // coming back to a stage that was left unfinished: its penalties, used hints and time are still there
+    const c = carryRef.current[t];
+    if (c) {
+      pointsRef.current = c.points; hintsRef.current = c.hintsUsed; elapsedRef.current = c.seconds;
+      setStagePoints(c.points); setHintsUsed(c.hintsUsed); setElapsed(c.seconds);
+      carryRef.current = { ...carryRef.current, [t]: { ...c, attempts: c.attempts + 1 } };
+    }
     const placement = world.placements[t];
     setPhase(placement?.mode === 'inroom' ? 'inroom' : 'playing');
   }, [resetStage, config.stageOrder, doneTypes, world]);
@@ -163,7 +238,9 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
       const score = Math.max(0, 200 + timeBonus + pointsRef.current - 50 * hintsRef.current);
       const res: StageResult = { type: t, score, seconds: elapsedRef.current, hintsUsed: hintsRef.current };
       setLastResult(res);
-      setResults((prev) => [...prev, res]);
+      // a stage is recorded once, however many taps / timers fire
+      setResults((prev) => (prev.some((r) => r.type === t) ? prev : [...prev, res]));
+      const rest = { ...carryRef.current }; delete rest[t]; carryRef.current = rest;
       const grant = world.placements[t]?.givesItem;
       if (grant) {
         setInventory((prev) => (prev.includes(grant) ? prev : [...prev, grant]));
@@ -185,12 +262,23 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     buzz(15);
   };
 
-  const restart = () => {
-    setResults([]); setStageIdx(0); setRunId((r) => r + 1);
-    setInventory([]); setTakenPickups([]); setItemNotes({}); setInspect(null); resetHousePose(); resetStage(); setPhase('intro');
-  };
+  const restart = () => { wipeProgress(); setPhase('intro'); };
+  /** leave an unfinished stage for the house — the session and the stage's penalties stay */
+  const backToHouse = () => { stashCarry(); setShownHint(null); setPhase('house'); };
+  /** leave the game for the menu — progress is kept and can be continued */
+  const exitToMenu = () => { if (phase === 'playing' || phase === 'inroom') stashCarry(); onBack(); };
 
   const noticeEl = notice ? <div className="world-toast pop-in" role="status">{notice}</div> : null;
+
+  const use3D = webglOk && !prefer2D;
+  const allHints = (content as { hints?: string[] }).hints ?? [];
+  // hints already paid for stay visible (also after leaving the stage and coming back)
+  const usedHintsEl = hintsUsed > 0 ? (
+    <div className="hint-bubble pop-in" data-testid="used-hints">
+      {allHints.slice(0, hintsUsed).map((h, i) => <div key={i}>💡 {h}</div>)}
+    </div>
+  ) : null;
+  void shownHint;
 
   const inspectItem = inspect ? world.items[inspect] : null;
   const inspectEl = inspect ? (
@@ -239,7 +327,17 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
           <p>❌ <strong>טעות מורידה</strong> נקודות בתוך השלב.</p>
           <p>💡 <strong>רמז עולה 50 נק׳</strong> — השתמשו בחוכמה!</p>
           <div style={{ height: 8 }} />
-          <button type="button" className="btn btn-coral btn-big" onClick={() => setPhase('permissions')}>קדימה, בואו נתחיל ▶</button>
+          {resumable ? (
+            <>
+              <div className="note" data-testid="resume-note" style={{ textAlign: 'center' }}>💾 יש לכם משחק שמור: הושלמו <strong>{results.length} מתוך {config.stageOrder.length}</strong> שלבים{inventory.length ? ` · ${inventory.length} פריטים בתיק` : ''}.</div>
+              <div style={{ height: 8 }} />
+              <button type="button" className="btn btn-coral btn-big" data-testid="resume-game" onClick={() => { void startGame(false); }}>▶ המשך משחק</button>
+              <div style={{ height: 8 }} />
+              <button type="button" className="btn btn-ghost" data-testid="restart-game" style={{ color: 'var(--wood-dark)', boxShadow: 'inset 0 0 0 2px var(--wood)', width: '100%' }} onClick={() => { if (window.confirm('להתחיל מחדש? ההתקדמות, הניקוד והפריטים שנאספו יימחקו.')) { wipeProgress(); setPhase('permissions'); } }}>🔁 התחל מחדש</button>
+            </>
+          ) : (
+            <button type="button" className="btn btn-coral btn-big" onClick={() => setPhase('permissions')}>קדימה, בואו נתחיל ▶</button>
+          )}
           <div style={{ height: 8 }} />
           <button type="button" className="btn btn-ghost" style={{ color: 'var(--wood-dark)', boxShadow: 'inset 0 0 0 2px var(--wood)', width: '100%' }} onClick={onBack}>🏠 חזרה הביתה</button>
         </div>
@@ -275,7 +373,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
             <button type="button" className="btn btn-teal" onClick={async () => { const ok = await probeCamera(); setCamStatus(ok ? 'ok' : 'warn'); }}>הפעל</button>
           </div>
           <div style={{ height: 6 }} />
-          <button type="button" className="btn btn-coral btn-big" onClick={() => { void startGame(); }}>התחל משחק ▶</button>
+          <button type="button" className="btn btn-coral btn-big" onClick={() => { void startGame(true); }}>התחל משחק ▶</button>
           <div style={{ height: 8 }} />
           <button type="button" className="btn btn-ghost" style={{ color: 'var(--wood-dark)', boxShadow: 'inset 0 0 0 2px var(--wood)', width: '100%' }} onClick={() => setPhase('intro')}>← חזרה</button>
         </div>
@@ -301,8 +399,8 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     }));
     return (
       <div className={webglOk ? undefined : 'screen-enter'} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {webglOk ? null : inventoryBar}
-        {webglOk ? (
+        {use3D ? null : inventoryBar}
+        {use3D ? (
           <Suspense fallback={<div className="card" style={{ textAlign: 'center', fontWeight: 800 }}>טוען את הבית… 🏠</div>}>
             <House3D
               celebrantName={config.celebrantName}
@@ -315,8 +413,9 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
               onPickup={takePickup}
               onFinal={tryFinal}
               inventory={inventory.map((id) => ({ id, label: world.items[id]?.label ?? id, emoji: world.items[id]?.emoji ?? '📦' }))}
-              onExit={onBack}
+              onExit={exitToMenu}
               onInspectItem={setInspect}
+              onSwitch2D={() => setPrefer2D(true)}
             />
           </Suspense>
         ) : (
@@ -330,7 +429,8 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
             onFinal={tryFinal}
           />
         )}
-        {webglOk ? null : <button type="button" className="btn btn-ghost" onClick={onBack}>🏠 יציאה</button>}
+        {!use3D && webglOk ? <button type="button" className="btn btn-teal" data-testid="switch-3d" onClick={() => setPrefer2D(false)}>🏠 מעבר לבית התלת־ממדי</button> : null}
+        {use3D ? null : <button type="button" className="btn btn-ghost" data-testid="exit-menu" onClick={exitToMenu}>↩ יציאה לתפריט (ההתקדמות נשמרת)</button>}
         {noticeEl}
         {inspectEl}
       </div>
@@ -352,10 +452,10 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <button type="button" className="btn btn-mustard" disabled={hintsLeft <= 0} onClick={useHint}>💡 רמז (−50){hintsLeft > 0 ? ` · נותרו ${hintsLeft}` : ''}</button>
-          <button type="button" className="btn btn-ghost" onClick={() => { resetStage(); setPhase('house'); }}>🏠 חזרה לבית</button>
+          <button type="button" className="btn btn-ghost" data-testid="back-to-house" onClick={backToHouse}>🏠 חזרה לבית</button>
         </div>
         {inventory.length > 0 ? inventoryBar : null}
-        {shownHint ? <div className="hint-bubble pop-in">💡 {shownHint}</div> : null}
+        {usedHintsEl}
         {placement?.inRoom ? (
           <InRoomPuzzle
             key={`${type}-${runId}`}
@@ -388,9 +488,11 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <button type="button" className="btn btn-mustard" disabled={hintsLeft <= 0} onClick={useHint}>💡 רמז (−50){hintsLeft > 0 ? ` · נותרו ${hintsLeft}` : ''}</button>
-          <button type="button" className="btn btn-ghost" onClick={onBack}>🏠 יציאה</button>
+          <button type="button" className="btn btn-ghost" data-testid="back-to-house" onClick={backToHouse}>🏠 חזרה לבית</button>
         </div>
-        {shownHint ? <div className="hint-bubble pop-in">💡 {shownHint}</div> : null}
+        <p className="muted" style={{ margin: 0, color: 'rgba(255,246,233,.8)' }}>חזרה לבית שומרת את המשחק; השלב הזה יתחיל מחדש, עם הרמזים והטעויות שכבר נספרו.</p>
+        {inventory.length > 0 ? inventoryBar : null}
+        {usedHintsEl}
         <StagePlayer key={`${stageIdx}-${runId}`} content={content} celebrantName={config.celebrantName} api={api} />
       </div>
     );
@@ -438,7 +540,8 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
         <p style={{ fontWeight: 800, fontSize: 19 }}>{world.finalTarget.label} נפתח — כל הכבוד!</p>
         <p className="muted" style={{ margin: 0 }}>ניקוד סופי</p>
         <div className="big-score">{totalScore}</div>
-        <p>⏱ זמן כולל: {fmt(totalTime)}</p>
+        <p data-testid="final-times">🧩 זמן פתרון החידות: <strong>{fmt(totalTime)}</strong> · ⏱ זמן משחק כולל: <strong>{fmt(playSecondsRef.current)}</strong></p>
+        <p className="muted" style={{ margin: 0 }}>זמן המשחק הכולל כולל גם שיטוט בבית; זמן שבו הלשונית הייתה ברקע לא נספר.</p>
         <hr className="divider" />
         <div style={{ textAlign: 'right' }}>
           {results.map((r) => (

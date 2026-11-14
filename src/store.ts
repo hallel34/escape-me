@@ -3,6 +3,11 @@ import { STAGE_ORDER_ALL } from './types';
 import { DEMO_CONFIG } from './demo';
 import { deflateSync, inflateSync } from 'fflate';
 import { PRESET_ITEMS, ROOM_MAP, ROOMS } from './world/catalog';
+import { CODE_MAX, CODE_MIN, MIN_RIDDLE_OPTIONS, checkReadiness, contentIssues, findSpotConflicts, spotKey, spotUses } from './validation';
+import type { Issue } from './validation';
+
+export { CODE_MAX, CODE_MIN, MIN_RIDDLE_OPTIONS, findSpotConflicts, spotKey, spotUses };
+export type { SpotUse } from './validation';
 
 const ROOM_IDS = Object.keys(ROOM_MAP) as RoomId[];
 
@@ -30,10 +35,6 @@ export function defaultWorld(celebrantName: string, stageOrder: StageType[]): Wo
   };
 }
 
-/** A riddle needs at least this many non-empty answers to be playable. */
-export const MIN_RIDDLE_OPTIONS = 2;
-export const CODE_MIN = 3;
-export const CODE_MAX = 6;
 
 export function sanitizeInRoom(raw: unknown): InRoomPuzzle {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -127,33 +128,6 @@ export function sanitizeWorld(raw: unknown, celebrantName: string, stageOrder: S
   }, stageOrder);
 }
 
-/* ------------------------------------------------------------------ */
-/* Hotspot uniqueness: one (room, hotspot) holds at most ONE thing —   */
-/* a stage, a hidden item or the final target. Two on the same object  */
-/* compete for the same prompt and can soft-lock the game.             */
-/* ------------------------------------------------------------------ */
-export interface SpotUse { key: string; room: RoomId; hotspot: string; owner: string; kind: 'stage' | 'pickup' | 'final'; id: string }
-export const spotKey = (room: string, hotspot: string): string => `${room}:${hotspot}`;
-
-export function spotUses(world: WorldConfig, stageOrder: StageType[]): SpotUse[] {
-  const uses: SpotUse[] = [];
-  stageOrder.forEach((t, i) => {
-    const p = world.placements[t];
-    if (p) uses.push({ key: spotKey(p.room, p.hotspot), room: p.room, hotspot: p.hotspot, owner: `שלב ${i + 1}`, kind: 'stage', id: t });
-  });
-  world.pickups.forEach((pk, i) => uses.push({ key: spotKey(pk.room, pk.hotspot), room: pk.room, hotspot: pk.hotspot, owner: `פריט נסתר ${i + 1}`, kind: 'pickup', id: pk.id }));
-  const ft = world.finalTarget;
-  uses.push({ key: spotKey(ft.room, ft.hotspot), room: ft.room, hotspot: ft.hotspot, owner: 'היעד הסופי', kind: 'final', id: 'final' });
-  return uses;
-}
-
-/** Groups of 2+ things placed on the same object. Empty array = valid. */
-export function findSpotConflicts(world: WorldConfig, stageOrder: StageType[]): SpotUse[][] {
-  const by = new Map<string, SpotUse[]>();
-  spotUses(world, stageOrder).forEach((u) => { by.set(u.key, [...(by.get(u.key) ?? []), u]); });
-  return [...by.values()].filter((g) => g.length > 1);
-}
-
 /** First hotspot in `room` not used by anything else (`taken` = occupied keys). Falls back to other rooms. */
 export function firstFreeHotspot(room: RoomId, taken: Set<string>): { room: RoomId; hotspot: string } | null {
   const order = [room, ...ROOMS.map((r) => r.id).filter((r) => r !== room)];
@@ -181,44 +155,110 @@ function repairSpotConflicts(world: WorldConfig, stageOrder: StageType[]): World
   return { ...world, finalTarget: ft, placements, pickups };
 }
 
-/** Everything that must be fixed before a game may be saved / exported / shared. Hebrew, user-facing. */
-export function configProblems(c: GameConfig): string[] {
-  const out: string[] = [];
-  if (!c.celebrantName.trim()) out.push('חסר שם לכלת בת המצווה.');
-  if (c.stageOrder.length !== 5) out.push(`יש לבחור בדיוק 5 שלבים (נבחרו ${c.stageOrder.length}).`);
-  if (new Set(c.stageOrder).size !== c.stageOrder.length) out.push('אותו מיני־משחק נבחר פעמיים — כל שלב חייב להיות מסוג אחר.');
-  const world = c.world;
-  if (!world) return out;
-  findSpotConflicts(world, c.stageOrder).forEach((g) => {
-    const room = ROOM_MAP[g[0].room]; const hs = room.hotspots.find((h) => h.id === g[0].hotspot);
-    out.push(`התנגשות: ${g.map((u) => u.owner).join(' + ')} יושבים על אותו חפץ (${room.label} · ${hs?.label ?? g[0].hotspot}).`);
-  });
-  c.stageOrder.forEach((t, i) => {
-    const p = world.placements[t];
-    if (!p || p.mode !== 'inroom' || !p.inRoom) return;
-    const ir = p.inRoom;
-    if (ir.kind === 'riddle') {
-      const opts = (ir.options ?? []).map((o) => o.trim());
-      if (opts.filter((o) => o).length < MIN_RIDDLE_OPTIONS) out.push(`שלב ${i + 1}: חידת שאלה צריכה לפחות ${MIN_RIDDLE_OPTIONS} אפשרויות מלאות.`);
-      else if (!opts[ir.correctIndex ?? 0]) out.push(`שלב ${i + 1}: התשובה הנכונה מצביעה על אפשרות ריקה.`);
-    }
-    if (ir.kind === 'code') {
-      const n = (ir.code ?? '').length;
-      if (n < CODE_MIN || n > CODE_MAX) out.push(`שלב ${i + 1}: הקוד צריך להיות באורך ${CODE_MIN}–${CODE_MAX} ספרות (כרגע ${n}).`);
-    }
-  });
-  return out;
-}
 
-export const STORAGE_KEY = 'escapeme.config.v1';
+/** Hebrew messages of everything that blocks play / share (see validation.checkReadiness for paths). */
+export function configProblems(c: GameConfig): string[] {
+  return checkReadiness(c).errors.map((e) => e.message);
+}
 
 function clone<T>(v: T): T { return JSON.parse(JSON.stringify(v)) as T; }
 
 /* ------------------------------------------------------------------ */
+/* DRAFT vs PLAYABLE (v10, QA-01).                                      */
+/*  - A draft is whatever the director has typed so far: 0–5 stages,    */
+/*    maybe no name. It is ALWAYS saved and restored (coerceDraft only  */
+/*    repairs shapes so the editors cannot crash).                      */
+/*  - A playable game passed checkReadiness with no errors (parseGame). */
+/* ------------------------------------------------------------------ */
+
+/** Make `value` structurally match `sample` (types of fields / array items); never throws. */
+function conform(sample: unknown, value: unknown): unknown {
+  if (Array.isArray(sample)) {
+    if (!Array.isArray(value)) return clone(sample);
+    if (sample.length === 0) return value;
+    const s0 = sample[0];
+    return value
+      .filter((el) => (s0 !== null && typeof s0 === 'object' ? el !== null && typeof el === 'object' && !Array.isArray(el) : typeof el === typeof s0))
+      .map((el) => conform(s0, el));
+  }
+  if (sample !== null && typeof sample === 'object') {
+    const v = (value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
+    const out: Record<string, unknown> = { ...v };
+    for (const [k, sv] of Object.entries(sample as Record<string, unknown>)) out[k] = conform(sv, v[k]);
+    return out;
+  }
+  if (typeof value === typeof sample && (typeof value !== 'number' || Number.isFinite(value))) return value;
+  return sample;
+}
+
+/** Lenient: turn anything object-like into an editable draft. Returns null only for non-objects. */
+export function coerceDraft(raw: unknown): GameConfig | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const known = new Set<string>(STAGE_ORDER_ALL);
+  const stageOrder = [...new Set((Array.isArray(r.stageOrder) ? r.stageOrder : []).filter((t): t is StageType => typeof t === 'string' && known.has(t)))].slice(0, 5);
+  const incoming = (r.contents && typeof r.contents === 'object' ? r.contents : {}) as Record<string, unknown>;
+  const contents = {} as Record<string, unknown>;
+  for (const t of STAGE_ORDER_ALL) {
+    const fixed = conform(DEMO_CONFIG.contents[t], incoming[t]) as Record<string, unknown>;
+    if (t === 'inspiration-message' && typeof (incoming[t] as Record<string, unknown> | undefined)?.audioDataUrl !== 'string') delete fixed.audioDataUrl;
+    contents[t] = fixed;
+  }
+  const celebrantName = typeof r.celebrantName === 'string' ? r.celebrantName : '';
+  return {
+    celebrantName,
+    showAnswers: typeof r.showAnswers === 'boolean' ? r.showAnswers : true,
+    stageOrder,
+    contents: contents as unknown as GameConfig['contents'],
+    world: sanitizeWorld(r.world, celebrantName || '…', stageOrder),
+  };
+}
+
+export type ParseResult = { ok: true; config: GameConfig } | { ok: false; issues: Issue[] };
+
+/**
+ * Strict: is this a game that can be PLAYED? Used for share links and import.
+ * Shapes are checked per stage type (QA-03: `life-order: {}` is rejected, not rendered),
+ * collisions are repaired, and the win condition must be reachable (QA-04).
+ */
+export function parseGame(raw: unknown): ParseResult {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, issues: [{ path: '', message: 'הקובץ אינו משחק EscapeMe.', step: 0 }] };
+  const r = raw as Record<string, unknown>;
+  const issues: Issue[] = [];
+  const known = new Set<string>(STAGE_ORDER_ALL);
+  if (typeof r.celebrantName !== 'string') issues.push({ path: 'celebrantName', message: 'חסר שם.', step: 0 });
+  if (!Array.isArray(r.stageOrder) || !r.stageOrder.every((t) => typeof t === 'string' && known.has(t))) issues.push({ path: 'stageOrder', message: 'רשימת השלבים חסרה או מכילה סוג לא מוכר.', step: 1 });
+  if (!r.contents || typeof r.contents !== 'object') issues.push({ path: 'contents', message: 'חסר תוכן השלבים.', step: 3 });
+  if (issues.length) return { ok: false, issues };
+  const stageOrder = r.stageOrder as StageType[];
+  const incoming = r.contents as Record<string, unknown>;
+  const contents = {} as Record<string, unknown>;
+  for (const t of STAGE_ORDER_ALL) {
+    // stages that are not played fall back to the template; played ones are kept as-is and validated below
+    const usable = incoming[t] && typeof incoming[t] === 'object' && (stageOrder.includes(t) || contentIssues(t, incoming[t]).length === 0);
+    contents[t] = usable ? incoming[t] : clone(DEMO_CONFIG.contents[t]);
+  }
+  const name = (r.celebrantName as string).trim();
+  const config: GameConfig = {
+    celebrantName: name,
+    showAnswers: typeof r.showAnswers === 'boolean' ? r.showAnswers : true,
+    stageOrder,
+    contents: contents as unknown as GameConfig['contents'],
+    world: sanitizeWorld(r.world, name, [...new Set(stageOrder)]),
+  };
+  const { errors } = checkReadiness(config);
+  return errors.length ? { ok: false, issues: errors } : { ok: true, config };
+}
+
+function validate(raw: unknown): GameConfig | null {
+  const r = parseGame(raw);
+  return r.ok ? r.config : null;
+}
+
+/* ------------------------------------------------------------------ */
 /* Share link payload: `#g=z.<base64url(deflate(JSON))>` (v9).          */
-/* Deflating matters because an embedded photo is base64 inside JSON —  */
-/* plain base64-of-JSON (the v8 format, still readable) inflated a      */
-/* 30 KB photo to ~55 KB of URL; deflate brings it back to ~41 KB.      */
+/* The payload is only ENCODED (compressed), not encrypted: anyone who  */
+/* holds the link can read the whole game, answers included.            */
 /* ------------------------------------------------------------------ */
 /** Longest share link we call safe: WhatsApp truncates messages past 65,536 characters. */
 export const SHARE_LINK_SAFE_LENGTH = 60000;
@@ -239,9 +279,9 @@ export function encodeConfig(c: GameConfig): string {
 }
 
 export type DecodeFailure = 'corrupt' | 'invalid';
-export type DecodeResult = { ok: true; config: GameConfig } | { ok: false; reason: DecodeFailure };
+export type DecodeResult = { ok: true; config: GameConfig } | { ok: false; reason: DecodeFailure; issues?: Issue[] };
 
-/** Decode a `#g=` payload. `corrupt` = truncated / not decodable, `invalid` = decodes but is not a game. */
+/** Decode a `#g=` payload. `corrupt` = truncated / not decodable, `invalid` = decodes but is not a playable game. */
 export function decodeConfigDetailed(s: string): DecodeResult {
   let parsed: unknown;
   try {
@@ -251,8 +291,8 @@ export function decodeConfigDetailed(s: string): DecodeResult {
     console.warn('[EscapeMe] share link could not be decoded', err);
     return { ok: false, reason: 'corrupt' };
   }
-  const config = validate(parsed);
-  return config ? { ok: true, config } : { ok: false, reason: 'invalid' };
+  const r = parseGame(parsed);
+  return r.ok ? { ok: true, config: r.config } : { ok: false, reason: 'invalid', issues: r.issues };
 }
 
 export function decodeConfig(s: string): GameConfig | null {
@@ -260,70 +300,35 @@ export function decodeConfig(s: string): GameConfig | null {
   return r.ok ? r.config : null;
 }
 
-/** Same checks a loaded game gets (sanitised options, repaired collisions…). null = not a valid game. */
-export function normalizeConfig(c: GameConfig): GameConfig | null {
-  return validate(clone(c));
+/** The game exactly as a player loads it, or the issues that block it. */
+export function normalizeGame(c: GameConfig): ParseResult { return parseGame(clone(c)); }
+export function normalizeConfig(c: GameConfig): GameConfig | null { return validate(clone(c)); }
+
+/** Stable id of a playable game (content hash): progress of one room never leaks into another or into an edited version. */
+export function gameId(c: GameConfig): string {
+  const text = JSON.stringify(stripHeavy(c));
+  let h1 = 0x811c9dc5; let h2 = 0x01000193;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 + ch, 0x85ebca6b) >>> 0;
+  }
+  return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
 }
 
-function validate(raw: unknown): GameConfig | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const r = raw as Record<string, unknown>;
-  if (typeof r.celebrantName !== 'string' || !r.celebrantName) return null;
-  if (!Array.isArray(r.stageOrder) || r.stageOrder.length !== 5) return null;
-  const known = new Set<string>(STAGE_ORDER_ALL);
-  if (!r.stageOrder.every((t) => typeof t === 'string' && known.has(t))) return null;
-  if (new Set(r.stageOrder).size !== r.stageOrder.length) return null; // the same mini-game twice
-  if (!r.contents || typeof r.contents !== 'object') return null;
-  const incoming = r.contents as Record<string, unknown>;
-  const merged = clone(DEMO_CONFIG.contents) as unknown as Record<string, unknown>;
-  for (const t of STAGE_ORDER_ALL) {
-    if (incoming[t] && typeof incoming[t] === 'object') merged[t] = incoming[t];
-  }
-  const stageOrder = r.stageOrder as StageType[];
-  return {
-    celebrantName: r.celebrantName,
-    showAnswers: typeof r.showAnswers === 'boolean' ? r.showAnswers : true,
-    stageOrder,
-    contents: merged as unknown as GameConfig['contents'],
-    world: sanitizeWorld(r.world, r.celebrantName, stageOrder),
-  };
-}
-
-/** Why the app fell back to something other than what the user asked for (shown as a Hebrew banner). */
-export type LoadNotice = 'link-corrupt' | 'link-invalid' | 'saved-corrupt' | 'storage-unavailable';
-export const LOAD_NOTICE_TEXT: Record<LoadNotice, string> = {
-  'link-corrupt': 'הקישור למשחק פגום או נקטע בדרך (למשל בהעתקה או בוואטסאפ), ולכן לא ניתן לפתוח אותו. בקשו מהיוצר/ת לשלוח את הקישור שוב או קובץ JSON. בינתיים מוצג משחק הדוגמה.',
-  'link-invalid': 'הקישור נפתח, אבל הוא לא מכיל משחק EscapeMe תקין. בקשו קישור חדש. בינתיים מוצג משחק הדוגמה.',
-  'saved-corrupt': 'המשחק שנשמר בדפדפן הזה ניזוק ולא ניתן לטעון אותו. מוצג משחק הדוגמה — אם יש לכם קובץ JSON, אפשר לייבא אותו במצב הבמאי.',
-  'storage-unavailable': 'הדפדפן חוסם שמירה מקומית (למשל גלישה פרטית), ולכן שינויים לא יישמרו במכשיר. כדאי לייצא קובץ JSON מהבמאי.',
-};
-
-export function loadConfig(): { config: GameConfig; source: 'hash' | 'local' | 'demo'; notice?: LoadNotice } {
-  let notice: LoadNotice | undefined;
-  const hash = typeof window !== 'undefined' ? window.location.hash : '';
-  if (hash.startsWith('#g=')) {
-    const payload = hash.slice(3);
-    // anything outside the base64url alphabet means the link was mangled in transit
-    const r: DecodeResult = /^[A-Za-z0-9\-_.]+$/.test(payload) ? decodeConfigDetailed(payload) : { ok: false, reason: 'corrupt' };
-    if (r.ok) return { config: r.config, source: 'hash' };
-    notice = r.reason === 'corrupt' ? 'link-corrupt' : 'link-invalid';
-  }
-  let raw: string | null = null;
-  try {
-    raw = localStorage.getItem(STORAGE_KEY);
-  } catch (err) {
-    console.warn('[EscapeMe] localStorage is not readable', err);
-    notice = notice ?? 'storage-unavailable';
-  }
-  if (raw) {
-    let c: GameConfig | null = null;
-    try { c = validate(JSON.parse(raw)); } catch (err) { console.warn('[EscapeMe] saved game is not valid JSON', err); }
-    // a broken LINK always lands on the demo, so the banner's promise matches what the player sees
-    if (c && !notice) return { config: c, source: 'local' };
-    if (!c) notice = notice ?? 'saved-corrupt';
-  }
-  return { config: clone(DEMO_CONFIG), source: 'demo', notice };
-}
+/* ------------------------------------------------------------------ */
+/* Local storage. Three separate things (QA-14): the director's DRAFT, */
+/* the last version of it that was playable (backup), and per-game     */
+/* play SESSIONS. A game opened from a link is never written into the  */
+/* draft. Nothing here fails silently.                                 */
+/* ------------------------------------------------------------------ */
+export const LEGACY_KEY = 'escapeme.config.v1';
+export const DRAFT_KEY = 'escapeme.draft.v2';
+export const LASTGOOD_KEY = 'escapeme.lastgood.v2';
+export const CORRUPT_KEY = 'escapeme.draft.corrupt';
+export const SESSION_PREFIX = 'escapeme.session.';
+const SESSION_INDEX_KEY = 'escapeme.sessions';
+const MAX_SESSIONS = 6;
 
 export type SaveResult = { ok: true } | { ok: false; reason: 'quota' | 'unavailable' };
 export const SAVE_ERROR_TEXT: Record<'quota' | 'unavailable', string> = {
@@ -335,33 +340,150 @@ function isQuotaError(err: unknown): boolean {
   const e = err as { name?: string; code?: number } | null;
   return !!e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014);
 }
-
-/** Persist the game. NEVER silent: the caller must show SAVE_ERROR_TEXT[reason] when ok is false. */
-export function saveConfig(c: GameConfig): SaveResult {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(c));
-    return { ok: true };
-  } catch (err) {
-    console.warn('[EscapeMe] saving to localStorage failed', err);
+function writeKey(key: string, value: unknown): SaveResult {
+  try { localStorage.setItem(key, JSON.stringify(value)); return { ok: true }; }
+  catch (err) {
+    console.warn(`[EscapeMe] writing ${key} failed`, err);
     return { ok: false, reason: isQuotaError(err) ? 'quota' : 'unavailable' };
   }
 }
+function readKey(key: string): { ok: true; raw: string | null } | { ok: false } {
+  try { return { ok: true, raw: localStorage.getItem(key) }; }
+  catch (err) { console.warn(`[EscapeMe] reading ${key} failed`, err); return { ok: false }; }
+}
+
+/** Why the app shows something other than what the user expected (Hebrew banner). */
+export type LoadNotice = 'link-corrupt' | 'link-invalid' | 'saved-corrupt' | 'storage-unavailable';
+export const LOAD_NOTICE_TEXT: Record<LoadNotice, string> = {
+  'link-corrupt': 'הקישור למשחק פגום או נקטע בדרך (למשל בהעתקה או בוואטסאפ), ולכן לא ניתן לפתוח אותו. בקשו מהיוצר/ת לשלוח את הקישור שוב או קובץ JSON. בינתיים מוצג משחק הדוגמה.',
+  'link-invalid': 'הקישור נפתח, אבל הוא לא מכיל משחק EscapeMe שאפשר לשחק בו. בקשו קישור חדש. בינתיים מוצג משחק הדוגמה.',
+  'saved-corrupt': 'הטיוטה שנשמרה בדפדפן הזה ניזוקה ולא ניתן לפתוח אותה. שמרנו עותק גיבוי של הנתונים הגולמיים — אפשר להוריד אותו כאן.',
+  'storage-unavailable': 'הדפדפן חוסם שמירה מקומית (למשל גלישה פרטית), ולכן שינויים לא יישמרו במכשיר. כדאי לייצא קובץ JSON מהבמאי.',
+};
+
+export interface DraftRecord { v: 2; config: GameConfig; step: number; updatedAt: number }
+
+/**
+ * The director's draft — ANY state of completion. Falls back to the pre-v10 key
+ * (`escapeme.config.v1`, left untouched as a backup). Damaged data is never deleted:
+ * the raw text is parked under CORRUPT_KEY and reported.
+ */
+export function loadDraft(): { draft: GameConfig | null; step: number; notice?: LoadNotice; migrated?: boolean } {
+  const cur = readKey(DRAFT_KEY);
+  if (!cur.ok) return { draft: null, step: 0, notice: 'storage-unavailable' };
+  const park = (raw: string): void => { try { if (!localStorage.getItem(CORRUPT_KEY)) localStorage.setItem(CORRUPT_KEY, raw); } catch { /* the banner still explains what happened */ } };
+  if (cur.raw) {
+    try {
+      const rec = JSON.parse(cur.raw) as Partial<DraftRecord>;
+      const draft = coerceDraft(rec?.config);
+      if (draft) return { draft, step: Math.min(4, Math.max(0, Math.floor(Number(rec.step) || 0))) };
+    } catch (err) { console.warn('[EscapeMe] draft is not valid JSON', err); }
+    park(cur.raw);
+    return { draft: null, step: 0, notice: 'saved-corrupt' };
+  }
+  const legacy = readKey(LEGACY_KEY);
+  if (legacy.ok && legacy.raw) {
+    try {
+      const draft = coerceDraft(JSON.parse(legacy.raw));
+      if (draft) return { draft, step: 0, migrated: true };
+    } catch (err) { console.warn('[EscapeMe] pre-v10 save is not valid JSON', err); }
+    park(legacy.raw);
+    return { draft: null, step: 0, notice: 'saved-corrupt' };
+  }
+  return { draft: null, step: 0 };
+}
+
+/** Save the draft as-is (complete or not). The caller shows "נשמר" only when ok is true. */
+export function saveDraft(config: GameConfig, step: number): SaveResult {
+  const rec: DraftRecord = { v: 2, config, step, updatedAt: Date.now() };
+  return writeKey(DRAFT_KEY, rec);
+}
+
+/** Remember the latest PLAYABLE version of the director's game (the copy "לשחק" uses, and a safety net). */
+export function saveLastGood(config: GameConfig): SaveResult { return writeKey(LASTGOOD_KEY, config); }
+export function loadLastGood(): GameConfig | null {
+  const r = readKey(LASTGOOD_KEY);
+  if (!r.ok || !r.raw) return null;
+  try { return validate(JSON.parse(r.raw)); } catch { return null; }
+}
+/** Raw text of a damaged save that was set aside (for "download backup"). */
+export function corruptBackup(): string | null { const r = readKey(CORRUPT_KEY); return r.ok ? r.raw : null; }
+export function clearCorruptBackup(): void { try { localStorage.removeItem(CORRUPT_KEY); } catch { /* nothing to clear */ } }
+
+/** Game opened from a `#g=` link (never stored as the draft). */
+export function loadLinkGame(): { game: GameConfig | null; notice?: LoadNotice } {
+  const hash = typeof window !== 'undefined' ? window.location.hash : '';
+  if (!hash.startsWith('#g=')) return { game: null };
+  const payload = hash.slice(3);
+  const r: DecodeResult = /^[A-Za-z0-9\-_.]+$/.test(payload) ? decodeConfigDetailed(payload) : { ok: false, reason: 'corrupt' };
+  if (r.ok) return { game: r.config };
+  return { game: null, notice: r.reason === 'corrupt' ? 'link-corrupt' : 'link-invalid' };
+}
+
+/* ---- play sessions: progress per game id ---- */
+export interface StageCarry { points: number; hintsUsed: number; seconds: number; attempts: number }
+export interface SessionState {
+  v: 1;
+  gameId: string;
+  results: { type: StageType; score: number; seconds: number; hintsUsed: number }[];
+  inventory: string[];
+  takenPickups: string[];
+  itemNotes: Record<string, string>;
+  /** unfinished stages: penalties, used hints and time carry over when the player leaves and returns (QA-08) */
+  carry: Partial<Record<StageType, StageCarry>>;
+  /** wall-clock seconds spent in the game while the tab was visible */
+  playSeconds: number;
+  finished: boolean;
+  prefer2D: boolean;
+  updatedAt: number;
+}
+
+export function loadSession(id: string): SessionState | null {
+  const r = readKey(SESSION_PREFIX + id);
+  if (!r.ok || !r.raw) return null;
+  try {
+    const s = JSON.parse(r.raw) as SessionState;
+    if (!s || s.v !== 1 || s.gameId !== id || !Array.isArray(s.results) || !Array.isArray(s.inventory) || !Array.isArray(s.takenPickups)) return null;
+    return { ...s, carry: s.carry ?? {}, itemNotes: s.itemNotes ?? {}, playSeconds: Number(s.playSeconds) || 0, finished: !!s.finished, prefer2D: !!s.prefer2D };
+  } catch (err) { console.warn('[EscapeMe] session is not valid JSON', err); return null; }
+}
+export function saveSession(s: SessionState): SaveResult {
+  const res = writeKey(SESSION_PREFIX + s.gameId, { ...s, updatedAt: Date.now() });
+  if (res.ok) {
+    try {
+      const idx = (JSON.parse(localStorage.getItem(SESSION_INDEX_KEY) || '[]') as string[]).filter((x) => x !== s.gameId);
+      idx.unshift(s.gameId);
+      idx.splice(MAX_SESSIONS).forEach((old) => localStorage.removeItem(SESSION_PREFIX + old));
+      localStorage.setItem(SESSION_INDEX_KEY, JSON.stringify(idx));
+    } catch { /* the index only prunes old sessions */ }
+  }
+  return res;
+}
+export function clearSession(id: string): void { try { localStorage.removeItem(SESSION_PREFIX + id); } catch { /* nothing stored */ } }
 
 /** True when the game carries a voice recording (kept out of share links — see stripHeavy). */
 export function hasRecording(c: GameConfig): boolean {
   return !!(c.contents['inspiration-message'] as { audioDataUrl?: string } | undefined)?.audioDataUrl;
 }
 
-/** Deep clone with heavy fields removed (recorded audio) — use before building share links so URLs stay small. localStorage keeps the full config incl. audio. A missing audioDataUrl is always valid: validate() merges from DEMO_CONFIG and the field is optional. */
+/** Deep clone with heavy fields removed (recorded audio) — use before building share links so URLs stay small. */
 export function stripHeavy(c: GameConfig): GameConfig {
   const copy = clone(c);
-  const insp = copy.contents['inspiration-message'] as { audioDataUrl?: string };
-  delete insp.audioDataUrl;
+  const insp = copy.contents['inspiration-message'] as { audioDataUrl?: string } | undefined;
+  if (insp) delete insp.audioDataUrl;
   return copy;
 }
 
 export function exportJSON(c: GameConfig): string { return JSON.stringify(c, null, 2); }
 
+/** Import for PLAY / as the new draft: strict, with the list of problems when refused. Never touches storage. */
+export function parseImportedDetailed(text: string): ParseResult {
+  let raw: unknown;
+  try { raw = JSON.parse(text); }
+  catch (err) { console.warn('[EscapeMe] import is not valid JSON', err); return { ok: false, issues: [{ path: '', message: 'הקובץ אינו JSON תקין.', step: 0 }] }; }
+  return parseGame(raw);
+}
 export function parseImported(text: string): GameConfig | null {
-  try { return validate(JSON.parse(text)); } catch (err) { console.warn('[EscapeMe] import is not valid JSON', err); return null; }
+  const r = parseImportedDetailed(text);
+  return r.ok ? r.config : null;
 }

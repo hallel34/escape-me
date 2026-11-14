@@ -7,7 +7,15 @@ import './home.css';
  * door ajar) with the title on a lit brass marquee and two tactile plaques.
  * No flat gradient, no emoji hero — the place itself is the invitation.
  */
-export default function Home({ config, isDemo, onCreate, onPlay }: { config: GameConfig; isDemo: boolean; onCreate: () => void; onPlay: () => void }) {
+export default function Home({ config, source, progress, hasDraft, otherGame, onCreate, onPlay }: {
+  config: GameConfig; source: 'link' | 'own' | 'demo';
+  /** unfinished session of this game, if any */
+  progress: { done: number; total: number } | null;
+  hasDraft: boolean;
+  otherGame: { label: string; pick: () => void } | null;
+  onCreate: () => void; onPlay: () => void;
+}) {
+  const isDemo = source === 'demo';
   return (
     <div className="home-scene screen-enter">
       <div className="home-photo" aria-hidden="true" />
@@ -26,15 +34,16 @@ export default function Home({ config, isDemo, onCreate, onPlay }: { config: Gam
         </header>
 
         <div className="home-actions">
-          {isDemo ? <span className="home-chip">משחק דוגמה</span> : null}
+          {isDemo ? <span className="home-chip">משחק דוגמה</span> : source === 'link' ? <span className="home-chip">משחק שקיבלתם בקישור</span> : null}
           <button type="button" className="btn-plaque btn-plaque-brass" onClick={onCreate}>
             <span className="btn-plaque-label">במאי · יצירת משחק</span>
-            <span className="btn-plaque-sub">בונים את חדר הבריחה שלכם — תוך דקות</span>
+            <span className="btn-plaque-sub">{hasDraft ? 'ממשיכים מהמקום שבו עצרתם — הטיוטה שמורה' : 'בונים את חדר הבריחה שלכם — תוך דקות'}</span>
           </button>
           <button type="button" className="btn-plaque btn-plaque-wood" onClick={onPlay}>
-            <span className="btn-plaque-label">▶ לשחק</span>
-            <span className="btn-plaque-sub">המשחק של {config.celebrantName} · {config.stageOrder.length} שלבים</span>
+            <span className="btn-plaque-label">{progress ? '▶ המשך משחק' : '▶ לשחק'}</span>
+            <span className="btn-plaque-sub" data-testid="home-play-sub">המשחק של {config.celebrantName} · {progress ? `הושלמו ${progress.done} מתוך ${progress.total}` : `${config.stageOrder.length} שלבים`}</span>
           </button>
+          {otherGame ? <button type="button" className="btn btn-ghost" data-testid="home-other-game" onClick={otherGame.pick}>↔ מעבר אל: {otherGame.label}</button> : null}
           <p className="home-foot">נוצר באהבה לחגיגת בת המצווה · EscapeMe</p>
         </div>
       </div>

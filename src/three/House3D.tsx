@@ -101,6 +101,8 @@ interface House3DProps {
   onExit?: () => void;
   /** optional: the player tapped an inventory item (re-read its note) */
   onInspectItem?: (id: string) => void;
+  /** optional: switch to the simple 2D list view (keeps the game state) */
+  onSwitch2D?: () => void;
 }
 
 type SpotProp = House3DProps['spots'][number];
@@ -1872,6 +1874,9 @@ export default function House3D(props: House3DProps) {
             <button type="button" className="house3d-exit" onClick={props.onExit} aria-label="יציאה">✕</button>
           ) : null}
           <div className="house3d-goal" title={props.goal}>🎯 {props.goal}</div>
+          {props.onSwitch2D ? (
+            <button type="button" className="house3d-exit" data-testid="switch-2d" onClick={props.onSwitch2D} aria-label="מעבר לתצוגת רשימה פשוטה" title="תצוגת רשימה פשוטה">📋</button>
+          ) : null}
         </div>
         <div className="house3d-subrow">
           <span className="house3d-room" ref={roomNameRef}>
