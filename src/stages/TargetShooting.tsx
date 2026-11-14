@@ -13,9 +13,12 @@ interface TargetItem {
   hit: boolean;
 }
 
+/** Round length. v9: 30 -> 50 s (par 35 -> 55) — kinder on phones and for all ages. */
+const ROUND_S = 50;
+
 export function Player({ content, api }: StagePlayerProps<TargetShootingContent>) {
   const [started, setStarted] = useState(false);
-  const [timeLeft, setTimeLeft] = useState(30);
+  const [timeLeft, setTimeLeft] = useState(ROUND_S);
   const [targets, setTargets] = useState<TargetItem[]>([]);
   const [hits, setHits] = useState(0);
   const [flashBad, setFlashBad] = useState(false);
@@ -122,7 +125,7 @@ export function Player({ content, api }: StagePlayerProps<TargetShootingContent>
           <span className="chip chip-coral">🎯 פגיעות: {hits}</span>
           <div style={{ textAlign: 'center' }}>
             <div className={`target-countdown ${timeLeft <= 5 && started && !ended ? 'urgent' : ''}`} style={{ color: started ? undefined : 'var(--wood-dark)', textShadow: 'none', fontSize: started ? 44 : 36 }}>
-              {started ? `${timeLeft}` : '30'}
+              {started ? `${timeLeft}` : String(ROUND_S)}
             </div>
             <div className="muted" style={{ fontSize: 12, fontWeight: 800 }}>שניות ⏱️</div>
           </div>
@@ -138,7 +141,7 @@ export function Player({ content, api }: StagePlayerProps<TargetShootingContent>
             <div style={{ fontSize: 56 }} className="floaty">🎯</div>
             <h3 style={{ color: '#FFF6E9', margin: 0, fontSize: 21, fontWeight: 900, lineHeight: 1.35 }}>{content.question}</h3>
             <p style={{ color: 'rgba(255,246,233,.88)', margin: 0, fontWeight: 600 }}>פגעו רק במטרות הנכונות — היזהרו ממסיחים! 💨</p>
-            <button type="button" className="btn btn-coral btn-big" style={{ maxWidth: 320 }} onClick={start}>🎯 התחל — יש לכם 30 שניות!</button>
+            <button type="button" className="btn btn-coral btn-big" style={{ maxWidth: 320 }} onClick={start}>🎯 התחל — יש לכם {ROUND_S} שניות!</button>
           </div>
         )}
 

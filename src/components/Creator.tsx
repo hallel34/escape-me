@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { GameConfig, InRoomPuzzle, RoomId, StageContent, StagePlacement, StageType, WorldConfig, WorldPickup } from '../types';
 import { STAGE_ORDER_ALL } from '../types';
 import { DEMO_CONFIG } from '../demo';
-import { defaultWorld, encodeConfig, exportJSON, parseImported, saveConfig, stripHeavy } from '../store';
+import {
+  CODE_MAX, CODE_MIN, SAVE_ERROR_TEXT, SHARE_LINK_SAFE_LENGTH, configProblems, defaultWorld, encodeConfig, exportJSON,
+  firstFreeHotspot, hasRecording, normalizeConfig, parseImported, saveConfig, spotKey, spotUses, stripHeavy,
+} from '../store';
+import { compressImageSource, needsCompression } from '../lib/image';
 import { STAGE_META } from '../stages/registry';
 import { Clapper, StringListField, TextAreaField, TextField } from './ui';
 import { ROOMS } from '../world/catalog';
@@ -11,12 +15,12 @@ import '../world/world-ui.css';
 
 const STEPS = ['פרטים', 'בחירת שלבים', 'מיקום בבית', 'תוכן', 'סיום ושיתוף'];
 
-function SelectField({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void }) {
+function SelectField({ label, value, options, onChange, testId }: { label: string; value: string; options: { value: string; label: string; disabled?: boolean }[]; onChange: (v: string) => void; testId?: string }) {
   return (
     <div className="field">
       <label>{label}</label>
-      <select className="world-select" value={value} onChange={(e) => onChange(e.target.value)}>
-        {options.map((o) => (<option key={o.value} value={o.value}>{o.label}</option>))}
+      <select className="world-select" data-testid={testId} value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map((o) => (<option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>))}
       </select>
     </div>
   );
@@ -37,6 +41,9 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [preview, setPreview] = useState<StageType | null>(null);
+  const [storageError, setStorageError] = useState<string | null>(null);
+  const [shareNote, setShareNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const firstRender = useRef(true);
 
   const showToast = (msg: string) => { setToast(msg); window.setTimeout(() => setToast(null), 2600); };
@@ -44,7 +51,11 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
   // AUTO-SAVE: debounce 600ms on any draft change
   useEffect(() => {
     if (firstRender.current) { firstRender.current = false; return; }
-    const id = window.setTimeout(() => { saveConfig(draft); setSavedAt(true); }, 600);
+    const id = window.setTimeout(() => {
+      const r = saveConfig(draft);
+      setSavedAt(r.ok);
+      setStorageError(r.ok ? null : SAVE_ERROR_TEXT[r.reason]); // never a silent failure
+    }, 600);
     return () => window.clearTimeout(id);
   }, [draft]);
 
@@ -71,11 +82,21 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
   const patchWorld = (next: Partial<WorldConfig>) => setDraft({ ...draft, world: { ...world, ...next } });
   const placementOf = (t: StageType): StagePlacement =>
     world.placements[t] ?? { room: 'living', hotspot: 'sofa', mode: 'overlay' };
+  /* ---- hotspot occupancy: one (room, object) holds one stage / hidden item / final target ---- */
+  const uses = spotUses(world, selected);
+  const takenExcept = (kind: 'stage' | 'pickup' | 'final', id: string): Set<string> =>
+    new Set(uses.filter((u) => !(u.kind === kind && u.id === id)).map((u) => u.key));
+  const ownerOf = (room: RoomId, hotspot: string, kind: 'stage' | 'pickup' | 'final', id: string): string | null =>
+    uses.find((u) => u.key === spotKey(room, hotspot) && !(u.kind === kind && u.id === id))?.owner ?? null;
+  const problems = configProblems(draft);
+  const blocked = problems.length > 0;
   const patchPlacement = (t: StageType, next: Partial<StagePlacement>) => {
     const cur = placementOf(t);
     const merged = { ...cur, ...next };
     if (next.room && next.room !== cur.room) {
-      merged.hotspot = ROOMS.find((r) => r.id === next.room)?.hotspots[0]?.id ?? merged.hotspot;
+      // first FREE object in the new room (v8 always jumped to object #0 and could land on another stage)
+      const free = firstFreeHotspot(next.room, takenExcept('stage', t));
+      merged.hotspot = free && free.room === next.room ? free.hotspot : (ROOMS.find((r) => r.id === next.room)?.hotspots[0]?.id ?? merged.hotspot);
     }
     patchWorld({ placements: { ...world.placements, [t]: merged } });
   };
@@ -86,15 +107,68 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
   };
   const itemOptions = [{ value: '', label: '— ללא פריט —' }, ...Object.entries(world.items).map(([id, it]) => ({ value: id, label: `${it.emoji} ${it.label}` }))];
   const roomOptions = ROOMS.map((r) => ({ value: r.id, label: `${r.emoji} ${r.label}` }));
-  const hotspotOptions = (room: RoomId) => (ROOMS.find((r) => r.id === room)?.hotspots ?? []).map((h) => ({ value: h.id, label: `${h.emoji} ${h.label}` }));
+  /** Objects of a room; the ones already used by something else are marked and cannot be picked. */
+  const hotspotOptions = (room: RoomId, kind: 'stage' | 'pickup' | 'final', id: string, current: string) =>
+    (ROOMS.find((r) => r.id === room)?.hotspots ?? []).map((h) => {
+      const owner = ownerOf(room, h.id, kind, id);
+      return { value: h.id, label: owner ? `🚫 ${h.label} — תפוס (${owner})` : `${h.emoji} ${h.label}`, disabled: !!owner && h.id !== current };
+    });
+  const spotWarning = (room: RoomId, hotspot: string, kind: 'stage' | 'pickup' | 'final', id: string) => {
+    const owner = ownerOf(room, hotspot, kind, id);
+    return owner ? <p className="spot-conflict" role="alert">⚠️ החפץ הזה כבר תפוס על ידי {owner} — בחרו חפץ אחר.</p> : null;
+  };
+  /** Chips showing every object of the room: free / taken / mine. */
+  const spotChips = (room: RoomId, kind: 'stage' | 'pickup' | 'final', id: string, current: string) => (
+    <div className="spot-chips" aria-label="חפצים בחדר">
+      {(ROOMS.find((r) => r.id === room)?.hotspots ?? []).map((h) => {
+        const owner = ownerOf(room, h.id, kind, id);
+        const cls = h.id === current ? (owner ? 'clash' : 'mine') : owner ? 'taken' : 'free';
+        return <span key={h.id} className={`spot-chip ${cls}`} title={owner ?? 'פנוי'}>{h.emoji} {h.label}{owner ? ` · ${owner}` : ''}</span>;
+      })}
+    </div>
+  );
+
+  /** The game exactly as a player will load it (sanitised); null + toast when something must be fixed first. */
+  const ready = (): GameConfig | null => {
+    if (blocked) { showToast('יש לתקן את הבעיות המסומנות לפני שמירה / שיתוף'); return null; }
+    const c = normalizeConfig(draft);
+    if (!c) showToast('המשחק לא תקין — בדקו את השלבים');
+    return c;
+  };
 
   const copyLink = async () => {
-    const link = `${window.location.origin}${window.location.pathname}#g=${encodeConfig(stripHeavy(draft))}`;
-    try { await navigator.clipboard.writeText(link); setCopied(true); showToast('הקישור הועתק! 🔗'); window.setTimeout(() => setCopied(false), 2000); }
-    catch { window.prompt('העתיקו את הקישור לשיתוף:', link); }
+    const base = ready();
+    if (!base) return;
+    setBusy(true);
+    const notes: string[] = [];
+    try {
+      // an embedded photo that is still heavy (old save / imported JSON) is compressed before it goes into the link
+      const photo = base.contents['photo-puzzle'] as { imageUrl: string };
+      if (needsCompression(photo.imageUrl)) {
+        try {
+          const r = await compressImageSource(photo.imageUrl);
+          photo.imageUrl = r.dataUrl;
+          setDraft({ ...draft, contents: { ...draft.contents, 'photo-puzzle': { ...draft.contents['photo-puzzle'], imageUrl: r.dataUrl } as StageContent } });
+        } catch (err) { console.warn('[EscapeMe] could not compress the photo for sharing', err); }
+      }
+      if (hasRecording(base)) notes.push('🎙️ ההקלטה הקולית לא עוברת בקישור — היא נשמרת רק במכשיר הזה ובקובץ JSON. מי שיפתח את הקישור ישמע הקראה אוטומטית של הטקסט. כדי להעביר גם את ההקלטה, שלחו את קובץ ה־JSON ("ייצוא JSON").');
+      const link = `${window.location.origin}${window.location.pathname}#g=${encodeConfig(stripHeavy(base))}`;
+      if (link.length > SHARE_LINK_SAFE_LENGTH) {
+        notes.push(`⚠️ הקישור ארוך מאוד (${Math.round(link.length / 1000)} אלף תווים) ועלול להיחתך בוואטסאפ. הקטינו או הסירו את התמונה, או שלחו קובץ JSON במקום.`);
+      }
+      setShareNote(notes.length ? notes.join('\n') : null);
+      try {
+        await navigator.clipboard.writeText(link);
+        setCopied(true); showToast('הקישור הועתק! 🔗'); window.setTimeout(() => setCopied(false), 2000);
+      } catch (err) {
+        console.warn('[EscapeMe] clipboard unavailable — showing the link instead', err);
+        window.prompt('העתיקו את הקישור לשיתוף:', link);
+      }
+    } finally { setBusy(false); }
   };
 
   const downloadJSON = () => {
+    if (!ready()) return;
     const blob = new Blob([exportJSON(draft)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = 'escapeme-game.json'; a.click();
@@ -104,7 +178,7 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
   const applyImport = (text: string) => {
     const parsed = parseImported(text);
     if (parsed) { setDraft(parsed); setImportText(''); showToast('המשחק יובא בהצלחה ✓'); }
-    else showToast('ייבוא נכשל — בדקו את ה־JSON');
+    else showToast('הייבוא נכשל: הקובץ אינו JSON תקין של משחק EscapeMe (חייב לכלול שם, 5 שלבים שונים ותוכן).');
   };
 
   return (
@@ -123,6 +197,19 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
         </div>
         <div className="stepper-bar"><div className="stepper-fill" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} /></div>
       </div>
+
+      {storageError ? (
+        <div className="app-banner app-banner-error" role="alert" data-testid="storage-error">
+          <span>💾 {storageError}</span>
+          <button type="button" className="btn btn-green" onClick={downloadJSON}>⬇ ייצוא JSON עכשיו</button>
+        </div>
+      ) : null}
+      {step === 2 && blocked ? (
+        <div className="problem-box" role="alert" data-testid="config-problems">
+          <strong>צריך לתקן:</strong>
+          <ul>{problems.map((pr) => <li key={pr}>{pr}</li>)}</ul>
+        </div>
+      ) : null}
 
       {step === 0 && (
         <div className="card">
@@ -203,10 +290,12 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
                       <button type="button" className={`btn ${p.mode === 'inroom' ? 'btn-teal' : 'btn-ghost'}`} onClick={() => patchPlacement(t, { mode: 'inroom' })}>🔍 חידה בחדר</button>
                     </div>
                     <div className="world-row">
-                      <SelectField label="חדר" value={p.room} options={roomOptions} onChange={(v) => patchPlacement(t, { room: v as RoomId })} />
-                      <SelectField label="חפץ" value={p.hotspot} options={hotspotOptions(p.room)} onChange={(v) => patchPlacement(t, { hotspot: v })} />
+                      <SelectField testId={`room-${t}`} label="חדר" value={p.room} options={roomOptions} onChange={(v) => patchPlacement(t, { room: v as RoomId })} />
+                      <SelectField testId={`hotspot-${t}`} label="חפץ" value={p.hotspot} options={hotspotOptions(p.room, 'stage', t, p.hotspot)} onChange={(v) => patchPlacement(t, { hotspot: v })} />
                       <SelectField label="פריט שמקבלים בסיום השלב" value={p.givesItem ?? ''} options={itemOptions} onChange={(v) => patchPlacement(t, { givesItem: v || undefined })} />
                     </div>
+                    {spotChips(p.room, 'stage', t, p.hotspot)}
+                    {spotWarning(p.room, p.hotspot, 'stage', t)}
                     {p.mode === 'inroom' && (
                       <div style={{ marginTop: 6 }}>
                         <SelectField
@@ -221,13 +310,14 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
                         />
                         <TextAreaField label="טקסט החידה שמופיע ליד החפץ" value={ir?.prompt ?? ''} onChange={(v) => patchInRoom(t, { prompt: v })} />
                         {ir?.kind === 'code' && (
-                          <TextField label="הקוד (3–5 ספרות)" value={ir?.code ?? ''} onChange={(v) => patchInRoom(t, { code: v.replace(/\D/g, '').slice(0, 5) })} />
+                          <TextField label={`הקוד (${CODE_MIN}–${CODE_MAX} ספרות — המנעול יציג בדיוק את מספר הספרות הזה)`} value={ir?.code ?? ''} onChange={(v) => patchInRoom(t, { code: v.replace(/\D/g, '').slice(0, CODE_MAX) })} />
                         )}
                         {ir?.kind === 'riddle' && (
                           <>
-                            {(ir?.options ?? ['', '', '', '']).map((opt, oi) => (
-                              <TextField key={oi} label={`אפשרות ${oi + 1}${oi === (ir?.correctIndex ?? 0) ? ' ✓ (הנכונה)' : ''}`} value={opt} onChange={(v) => { const options = [...(ir?.options ?? ['', '', '', ''])]; options[oi] = v; patchInRoom(t, { options }); }} />
+                            {[0, 1, 2, 3].map((oi) => (
+                              <TextField key={oi} label={`אפשרות ${oi + 1}${oi === (ir?.correctIndex ?? 0) ? ' ✓ (הנכונה)' : ''}`} value={ir?.options?.[oi] ?? ''} onChange={(v) => { const options = [0, 1, 2, 3].map((k) => ir?.options?.[k] ?? ''); options[oi] = v; patchInRoom(t, { options }); }} />
                             ))}
+                            <p className="muted">אפשר להשאיר אפשרויות ריקות — הן לא יוצגו לשחקנים. נדרשות לפחות 2 אפשרויות מלאות.</p>
                             <SelectField label="התשובה הנכונה" value={String(ir?.correctIndex ?? 0)} options={[0, 1, 2, 3].map((i) => ({ value: String(i), label: `אפשרות ${i + 1}` }))} onChange={(v) => patchInRoom(t, { correctIndex: Number(v) })} />
                           </>
                         )}
@@ -247,17 +337,20 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
               {world.pickups.map((pk, i) => (
                 <div key={pk.id} style={{ borderTop: '2px dashed var(--wood)', paddingTop: 10 }}>
                   <div className="world-row">
-                    <SelectField label="חדר" value={pk.room} options={roomOptions} onChange={(v) => { const room = v as RoomId; const list = [...world.pickups]; list[i] = { ...pk, room, hotspot: ROOMS.find((r) => r.id === room)?.hotspots[0]?.id ?? pk.hotspot }; patchWorld({ pickups: list }); }} />
-                    <SelectField label="חפץ" value={pk.hotspot} options={hotspotOptions(pk.room)} onChange={(v) => { const list = [...world.pickups]; list[i] = { ...pk, hotspot: v }; patchWorld({ pickups: list }); }} />
+                    <SelectField label="חדר" value={pk.room} options={roomOptions} onChange={(v) => { const room = v as RoomId; const free = firstFreeHotspot(room, takenExcept('pickup', pk.id)); const list = [...world.pickups]; list[i] = { ...pk, room, hotspot: free && free.room === room ? free.hotspot : (ROOMS.find((r) => r.id === room)?.hotspots[0]?.id ?? pk.hotspot) }; patchWorld({ pickups: list }); }} />
+                    <SelectField label="חפץ" value={pk.hotspot} options={hotspotOptions(pk.room, 'pickup', pk.id, pk.hotspot)} onChange={(v) => { const list = [...world.pickups]; list[i] = { ...pk, hotspot: v }; patchWorld({ pickups: list }); }} />
                     <SelectField label="הפריט שמוצאים" value={pk.itemId} options={itemOptions.filter((o) => o.value !== '')} onChange={(v) => { const list = [...world.pickups]; list[i] = { ...pk, itemId: v }; patchWorld({ pickups: list }); }} />
                   </div>
+                  {spotChips(pk.room, 'pickup', pk.id, pk.hotspot)}
+                  {spotWarning(pk.room, pk.hotspot, 'pickup', pk.id)}
                   <TextField label="טקסט שמוצג כשמוצאים" value={pk.foundText} onChange={(v) => { const list = [...world.pickups]; list[i] = { ...pk, foundText: v }; patchWorld({ pickups: list }); }} />
                   <button type="button" className="btn btn-ghost" onClick={() => patchWorld({ pickups: world.pickups.filter((_, j) => j !== i) })}>✕ הסרת הפריט</button>
                 </div>
               ))}
               {world.pickups.length < 3 && (
                 <button type="button" className="btn btn-teal" onClick={() => {
-                  const np: WorldPickup = { id: `pickup-${Date.now()}`, room: 'kitchen', hotspot: 'fridge', itemId: 'code-note', foundText: '' };
+                  const free = firstFreeHotspot('kitchen', new Set(uses.map((u) => u.key))) ?? { room: 'kitchen' as RoomId, hotspot: 'fridge' };
+                  const np: WorldPickup = { id: `pickup-${Date.now()}`, room: free.room, hotspot: free.hotspot, itemId: 'code-note', foundText: '' };
                   patchWorld({ pickups: [...world.pickups, np] });
                 }}>+ הוספת פריט נסתר</button>
               )}
@@ -267,10 +360,12 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
           <div className="card">
             <h3 className="section-title">🔐 היעד הסופי</h3>
             <div className="world-row">
-              <SelectField label="חדר" value={world.finalTarget.room} options={roomOptions} onChange={(v) => { const room = v as RoomId; patchWorld({ finalTarget: { ...world.finalTarget, room, hotspot: ROOMS.find((r) => r.id === room)?.hotspots[0]?.id ?? world.finalTarget.hotspot } }); }} />
-              <SelectField label="חפץ" value={world.finalTarget.hotspot} options={hotspotOptions(world.finalTarget.room)} onChange={(v) => patchWorld({ finalTarget: { ...world.finalTarget, hotspot: v } })} />
+              <SelectField label="חדר" value={world.finalTarget.room} options={roomOptions} onChange={(v) => { const room = v as RoomId; const free = firstFreeHotspot(room, takenExcept('final', 'final')); patchWorld({ finalTarget: { ...world.finalTarget, room, hotspot: free && free.room === room ? free.hotspot : (ROOMS.find((r) => r.id === room)?.hotspots[0]?.id ?? world.finalTarget.hotspot) } }); }} />
+              <SelectField label="חפץ" value={world.finalTarget.hotspot} options={hotspotOptions(world.finalTarget.room, 'final', 'final', world.finalTarget.hotspot)} onChange={(v) => patchWorld({ finalTarget: { ...world.finalTarget, hotspot: v } })} />
               <SelectField label="פריט נדרש לפתיחה" value={world.finalTarget.requiresItem ?? ''} options={itemOptions} onChange={(v) => patchWorld({ finalTarget: { ...world.finalTarget, requiresItem: v || undefined } })} />
             </div>
+            {spotChips(world.finalTarget.room, 'final', 'final', world.finalTarget.hotspot)}
+            {spotWarning(world.finalTarget.room, world.finalTarget.hotspot, 'final', 'final')}
             <TextField label="שם היעד" value={world.finalTarget.label} onChange={(v) => patchWorld({ finalTarget: { ...world.finalTarget, label: v } })} />
             <label className="toggle-row">
               <span>נפתח רק אחרי שכל 5 השלבים הושלמו</span>
@@ -307,10 +402,18 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
           <h2 className="section-title" style={{ color: 'inherit' }}>5 · סיום ושיתוף</h2>
           <p>המשחק של <strong>{draft.celebrantName}</strong> · {selected.length} שלבים · {draft.showAnswers ? 'עם הצגת תשובות' : 'בלי הצגת תשובות'}</p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <button type="button" className="btn btn-coral btn-big" disabled={!canProceedStages} onClick={() => onPlay(draft)}>▶ שחק עכשיו</button>
-            <button type="button" className="btn btn-teal" onClick={() => { onSave(draft); showToast('נשמר ✓'); }}>💾 שמירה</button>
-            <button type="button" className="btn btn-mustard" onClick={() => { void copyLink(); }}>{copied ? 'הועתק! ✓' : '🔗 העתקת קישור לשיתוף'}</button>
-            <button type="button" className="btn btn-green" onClick={downloadJSON}>⬇ ייצוא JSON</button>
+            {blocked ? (
+              <div className="problem-box" role="alert" data-testid="config-problems">
+                <strong>לפני שמירה, שיתוף או משחק צריך לתקן:</strong>
+                <ul>{problems.map((pr) => <li key={pr}>{pr}</li>)}</ul>
+              </div>
+            ) : null}
+            <button type="button" className="btn btn-coral btn-big" data-testid="creator-play" disabled={blocked} onClick={() => { const c = ready(); if (c) onPlay(c); }}>▶ שחק עכשיו</button>
+            <button type="button" className="btn btn-teal" data-testid="creator-save" disabled={blocked} onClick={() => { const c = ready(); if (!c) return; const r = saveConfig(c); if (r.ok) { onSave(c); setStorageError(null); showToast('נשמר ✓'); } else { setStorageError(SAVE_ERROR_TEXT[r.reason]); showToast('השמירה נכשלה — ראו ההודעה למעלה'); } }}>💾 שמירה</button>
+            <button type="button" className="btn btn-mustard" data-testid="creator-share" disabled={blocked || busy} onClick={() => { void copyLink(); }}>{copied ? 'הועתק! ✓' : busy ? 'מכין קישור…' : '🔗 העתקת קישור לשיתוף'}</button>
+            {hasRecording(draft) ? <p className="share-note" data-testid="audio-note">🎙️ שימו לב: במשחק יש הקלטה קולית. היא נשמרת במכשיר הזה ובייצוא JSON, אבל <strong>לא עוברת בקישור השיתוף</strong>.</p> : null}
+            {shareNote ? <p className="share-note" data-testid="share-note" role="status" style={{ whiteSpace: 'pre-line' }}>{shareNote}</p> : null}
+            <button type="button" className="btn btn-green" data-testid="creator-export" disabled={blocked} onClick={downloadJSON}>⬇ ייצוא JSON</button>
             <button type="button" className="btn btn-ghost" onClick={() => setImportOpen(!importOpen)}>⬆ ייבוא JSON {importOpen ? '▲' : '▼'}</button>
             {importOpen && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -362,7 +465,7 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
         );
       })()}
 
-      {toast ? <div className="toast pop-in">{toast}</div> : null}
+      {toast ? <div className="toast pop-in" role="status">{toast}</div> : null}
     </div>
   );
 }

@@ -18,16 +18,9 @@ export const DEMO_CONFIG: GameConfig = {
       // The race plays on the living-room TV; winning it earns the gold key.
       'life-order': { room: 'living', hotspot: 'tv', mode: 'overlay', givesItem: 'brass-key' },
       'photo-puzzle': { room: 'bedroom1', hotspot: 'desk', mode: 'overlay' },
-      'family-tree': {
-        room: 'hallway', hotspot: 'picture', mode: 'inroom',
-        inRoom: {
-          kind: 'riddle',
-          prompt: 'מאחורי תמונת המשפחה במסדרון מסתתרת חידה: "יש לי שורשים וענפים אבל אין לי עלים — ובמשפחה של נועה, מי נמצא בדור הוותיק ביותר?"',
-          options: ['הסבים והסבתות', 'האח הקטן יונתן', 'הכלבה לונה', 'השכנים ממול'],
-          correctIndex: 0,
-          successText: 'נכון! הסבים והסבתות הם השורשים של עץ המשפחה — והמסדרון נפתח להמשך.',
-        },
-      },
+      // v9: opens the full family-tree board (was a one-question riddle), so whoever
+      // tries the demo sees the real mini-game.
+      'family-tree': { room: 'hallway', hotspot: 'picture', mode: 'overlay' },
       'flashlight-objects': { room: 'bedroom1', hotspot: 'wardrobe', mode: 'overlay' },
       'values-card': {
         room: 'living', hotspot: 'bookshelf', mode: 'inroom',
@@ -76,7 +69,9 @@ export const DEMO_CONFIG: GameConfig = {
       answerText: 'בתמונה רואים את הבית של משפחתה של נועה, עם קשת בענן וכל המשפחה בחצר.',
       imageUrl: DEMO_PHOTO_URL,
       caption: 'הבית של נועה ביום שמש עם קשת',
-      targetColor: '#E4572E',
+      // v9: a clear orange (hue ~30deg). The old #E4572E is a red-orange / terracotta
+      // whose hue (~13deg) the colour detector itself calls "אדום".
+      targetColor: '#F28C28',
       targetColorName: 'כתום',
     },
     'target-shooting': {
@@ -88,8 +83,8 @@ export const DEMO_CONFIG: GameConfig = {
       wrong: ['להיות מפורסמת בטיקטוק', 'לזכות בלוטו', 'לאכול רק ממתקים', 'לישון כל היום'],
     },
     'family-tree': {
-      instructions: 'מאחורי תמונת המשפחה במסדרון מסתתרת חידת עץ משפחה — ענו עליה נכון.',
-      hints: ['חשבו על עץ אמיתי: מי הם ה"שורשים" של המשפחה?', 'הדור הוותיק ביותר הוא גם הדור הראשון של המשפחה.'],
+      instructions: 'תמונת המשפחה במסדרון התפרקה! בנו מחדש את עץ המשפחה של נועה — שבצו כל שם במקום הנכון.',
+      hints: ['התחילו מלמעלה: הסבים והסבתות הם הדור הראשון.', 'נועה ויונתן אחים — שניהם בשורה התחתונה. דודה חנה והשכן אבי לא שייכים לעץ.'],
       answerText: 'משפחתה של נועה: סבא וסבתא משני הצדדים, אבא ואמא, נועה ואחיה הקטן יונתן.',
       slots: [
         { id: 'gf1', role: 'סבא מצד אבא', name: 'סבא אברהם', gen: 0 },

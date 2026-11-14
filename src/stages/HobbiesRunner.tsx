@@ -5,7 +5,7 @@ import { PairsListField } from '../components/ui';
 import './hobbies-runner.css';
 
 const AREA_H = 380;
-const DURATION_S = 30;
+const DURATION_S = 50; // v9: 30 -> 50 (par 35 -> 55) — kinder on phones and for all ages
 const FALL_MS = 2100;
 const SPAWN_MS = 850;
 const CATCH_Y = AREA_H - 96;

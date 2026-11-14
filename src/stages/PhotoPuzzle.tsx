@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StagePlayerProps, StageEditorProps, PhotoPuzzleContent } from '../types';
 import { TextField } from '../components/ui';
+import { compressImageFile, compressImageSource, needsCompression } from '../lib/image';
 import './photo-puzzle.css';
 
 /* ---------- color helpers ---------- */
@@ -376,36 +377,44 @@ export function Player({ content, api }: StagePlayerProps<PhotoPuzzleContent>) {
 }
 
 export function Editor({ content, onChange }: StageEditorProps<PhotoPuzzleContent>) {
+  const [status, setStatus] = useState<{ kind: 'ok' | 'err' | 'busy'; text: string } | null>(null);
+  // v9: every upload is resized to <= 600x450 and compressed (WebP q0.75, < 30 KB)
+  // BEFORE it reaches state / localStorage / the share link.
   const onUpload = (file: File | null) => {
     if (!file) return;
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const maxDim = 900;
-      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-      const w = Math.round(img.width * scale), h = Math.round(img.height * scale);
-      const canvas = document.createElement('canvas');
-      canvas.width = w; canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      URL.revokeObjectURL(url);
-      if (!ctx) return;
-      ctx.drawImage(img, 0, 0, w, h);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-      onChange({ ...content, imageUrl: dataUrl });
-    };
-    img.onerror = () => URL.revokeObjectURL(url);
-    img.src = url;
+    setStatus({ kind: 'busy', text: 'מקטין ודוחס את התמונה…' });
+    compressImageFile(file)
+      .then((r) => {
+        onChange({ ...content, imageUrl: r.dataUrl });
+        setStatus({ kind: 'ok', text: `התמונה הוקטנה ל־${r.width}×${r.height} · ${Math.max(1, Math.round(r.bytes / 1024))}KB — מתאימה לשיתוף בקישור ✓` });
+      })
+      .catch((err: unknown) => {
+        console.warn('[EscapeMe] image upload failed', err);
+        setStatus({ kind: 'err', text: 'לא הצלחנו לקרוא את התמונה. נסו קובץ אחר (JPG / PNG / WebP).' });
+      });
   };
+  const heavy = needsCompression(content.imageUrl);
 
   return (
     <div>
       <TextField label="קישור לתמונה" value={content.imageUrl} onChange={(v) => onChange({ ...content, imageUrl: v })} />
       <div className="field">
-        <label>העלאת תמונה מהמכשיר (תוקטן אוטומטית)</label>
+        <label>העלאת תמונה מהמכשיר (תוקטן ותידחס אוטומטית ל־600×450)</label>
         <label className="photo-file-btn" style={{ alignSelf: 'flex-start' }}>
           📤 בחרו תמונה להעלאה
-          <input type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => { onUpload(e.target.files?.[0] ?? null); e.target.value = ''; }} />
+          <input type="file" accept="image/*" data-testid="photo-upload-input" style={{ display: 'none' }} onChange={(e) => { onUpload(e.target.files?.[0] ?? null); e.target.value = ''; }} />
         </label>
+        {status ? <p className="muted" data-testid="photo-upload-status" role="status" style={{ fontWeight: 700, color: status.kind === 'err' ? 'var(--coral-dark)' : undefined }}>{status.text}</p> : null}
+        {heavy ? (
+          <p className="muted" style={{ fontWeight: 700, color: 'var(--coral-dark)' }}>
+            התמונה השמורה כבדה מדי לקישור שיתוף.{' '}
+            <button type="button" className="btn btn-ghost" style={{ padding: '4px 10px', fontSize: 14 }} onClick={() => {
+              setStatus({ kind: 'busy', text: 'דוחס…' });
+              compressImageSource(content.imageUrl).then((r) => { onChange({ ...content, imageUrl: r.dataUrl }); setStatus({ kind: 'ok', text: `נדחסה ל־${Math.max(1, Math.round(r.bytes / 1024))}KB ✓` }); })
+                .catch(() => setStatus({ kind: 'err', text: 'הדחיסה נכשלה — העלו את התמונה מחדש.' }));
+            }}>דחיסה עכשיו</button>
+          </p>
+        ) : null}
         {content.imageUrl ? <img src={content.imageUrl} alt="תצוגה מקדימה" style={{ width: '100%', borderRadius: 12, marginTop: 8, boxShadow: '0 6px 14px rgba(0,0,0,.2)' }} /> : null}
       </div>
       <TextField label="כיתוב לתמונה" value={content.caption} onChange={(v) => onChange({ ...content, caption: v })} />
@@ -413,7 +422,7 @@ export function Editor({ content, onChange }: StageEditorProps<PhotoPuzzleConten
         <label>צבע למשימת הצילום</label>
         <input type="color" className="photo-color-input" value={content.targetColor} onChange={(e) => onChange({ ...content, targetColor: e.target.value })} />
       </div>
-      <TextField label="שם הצבע (למשל: כתום)" value={content.targetColorName} onChange={(v) => onChange({ ...content, targetColorName: v })} />
+      <TextField label="שם הצבע (למשל: כתום, אדום־כתום, טורקיז)" value={content.targetColorName} onChange={(v) => onChange({ ...content, targetColorName: v })} />
     </div>
   );
 }

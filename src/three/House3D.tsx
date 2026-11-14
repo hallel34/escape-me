@@ -329,6 +329,10 @@ export default function House3D(props: House3DProps) {
   const joyBaseRef = useRef<HTMLDivElement | null>(null);
   const joyKnobRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(true);
+  /* v9: WebGL context-loss recovery — `gen` remounts the whole scene, the player keeps position and progress */
+  const [gen, setGen] = useState(0);
+  const [ctxLost, setCtxLost] = useState(false);
+  const resumeRef = useRef<{ x: number; z: number; yaw: number } | null>(null);
   const [touchUi] = useState<boolean>(() =>
     typeof window !== 'undefined' && ('ontouchstart' in window || (navigator?.maxTouchPoints ?? 0) > 0));
 
@@ -388,6 +392,19 @@ export default function House3D(props: House3DProps) {
     renderer.domElement.className = 'house3d-canvas-el';
     mount.appendChild(renderer.domElement);
     const canvas = renderer.domElement;
+    let lostTimer = 0;
+    const remount = () => { window.clearTimeout(lostTimer); if (disposed) return; setCtxLost(false); setLoading(true); setGen((g) => g + 1); };
+    const onContextLost = (e: Event) => {
+      e.preventDefault(); // allow the browser to restore the context
+      if (disposed) return;
+      console.warn('[House3D] WebGL context lost — rebuilding the scene');
+      setCtxLost(true);
+      window.clearTimeout(lostTimer);
+      lostTimer = window.setTimeout(remount, 3500); // not restored in time: start over on a fresh canvas
+    };
+    const onContextRestored = () => remount(); // GPU resources are gone either way: rebuild cleanly
+    canvas.addEventListener('webglcontextlost', onContextLost);
+    canvas.addEventListener('webglcontextrestored', onContextRestored);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x191008);
@@ -1270,6 +1287,8 @@ export default function House3D(props: House3DProps) {
       // so the first frame shows the home's depth through the arch, not the
       // blank wall segment south of it (due-west yaw pi/2 grazed the arch edge).
       const player = { x: 5.2, z: 0.6, yaw: Math.atan2(-(3.4 - 5.2), -(0.0 - 0.6)), pitch: 0 };
+      if (resumeRef.current) { player.x = resumeRef.current.x; player.z = resumeRef.current.z; player.yaw = resumeRef.current.yaw; }
+      resumeRef.current = player; // live reference: a remount resumes exactly here
       const vel = { x: 0, z: 0 };
       const keys = new Set<string>();
       const joyVec = { x: 0, y: 0 };
@@ -1822,6 +1841,9 @@ export default function House3D(props: House3DProps) {
 
     return () => {
       disposed = true;
+      window.clearTimeout(lostTimer);
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
       if (stopInteraction) stopInteraction();
       disposeObject(scene);
       renderer.dispose();
@@ -1829,7 +1851,7 @@ export default function House3D(props: House3DProps) {
       if (canvas.parentElement === mount) mount.removeChild(canvas);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [gen]);
 
   return (
     <div className="house3d" data-testid="house-3d">
@@ -1887,6 +1909,11 @@ export default function House3D(props: House3DProps) {
       {touchUi ? <div className="house3d-lookhint">גררו על המסך כדי להסתכל מסביב 👆</div> : null}
       <div className="house3d-help">⌨️ WASD / חצים לתנועה · 🖱️ גרירה למבט · לחיצה כפולה לנעילת מצביע · E לפעולה · Shift לריצה</div>
       <div className="house3d-toast" ref={toastRef} role="status" />
+      {ctxLost ? (
+        <div className="house3d-loading" data-testid="house-ctxlost" role="status">
+          <div className="house3d-loading-card">🔄 מחדשים את התצוגה…</div>
+        </div>
+      ) : null}
       {loading ? (
         <div className="house3d-loading">
           <div className="house3d-loading-card">🏠 טוען את הבית…</div>

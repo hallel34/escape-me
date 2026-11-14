@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 export function Clapper() {
   return <div className="clapper" aria-hidden="true" />;
 }
@@ -32,11 +34,35 @@ export function TextAreaField({ label, value, onChange, placeholder }: { label: 
   );
 }
 
-export function NumberField({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+/**
+ * Numeric input that can be fully cleared and retyped (v9): the text is held
+ * locally while typing, and parsing / clamping happens on blur (or Enter) —
+ * not on every keystroke, which used to snap an empty field straight to 0.
+ */
+export function NumberField({ label, value, onChange, min, max, integer = true }: { label: string; value: number; onChange: (v: number) => void; min?: number; max?: number; integer?: boolean }) {
+  const [text, setText] = useState(String(value));
+  const [focused, setFocused] = useState(false);
+  useEffect(() => { if (!focused) setText(String(value)); }, [value, focused]);
+  const commit = () => {
+    setFocused(false);
+    let n = Number(text.replace(',', '.'));
+    if (text.trim() === '' || !Number.isFinite(n)) { setText(String(value)); return; } // empty / junk: keep the last good value
+    if (integer) n = Math.round(n);
+    if (min !== undefined) n = Math.max(min, n);
+    if (max !== undefined) n = Math.min(max, n);
+    setText(String(n));
+    if (n !== value) onChange(n);
+  };
   return (
     <div className="field">
       <label>{label}</label>
-      <input type="number" value={value} onChange={(e) => onChange(Number(e.target.value))} />
+      <input
+        type="number" inputMode={integer ? 'numeric' : 'decimal'} value={text} min={min} max={max}
+        onFocus={() => setFocused(true)}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+      />
     </div>
   );
 }

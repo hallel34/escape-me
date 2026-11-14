@@ -60,3 +60,15 @@ Owner's reference is an Unreal walkthrough of a real Israeli home (GI-lit, night
 - Art direction: beige ceramic tile everywhere, plain white walls/ceiling, flush ceiling fixtures, night windows; ceiling beams removed.
 
 **Gap to the reference that remains:** furniture is still lit in real time (no GI on it), and Kenney low-poly pieces remain (kitchen, fridge, wardrobes, beds, bathroom, doors, bookshelf units). Next: replace those models, then bake furniture lighting too (per-object lightmaps or vertex AO).
+
+---
+
+## v9 (2026-11-14) — data safety, sharing and director hardening (branch `v9`)
+
+- **Share links** are now `#g=z.<base64url(deflate(JSON))>` (fflate). v8 plain-base64 links still load. Photo uploads are resized to <= 600x450 and compressed to WebP q0.75 under 30 KB (`src/lib/image.ts`) before they reach state / localStorage / the link; a 2400x1800 photo yields a ~46k-char link (WhatsApp limit 65,536). Recordings stay out of links (`stripHeavy`), and the director says so.
+- **No silent failures**: `loadConfig()` returns a `notice` (broken / invalid link, corrupt save, storage blocked) shown as a Hebrew banner; `saveConfig()` returns `SaveResult` and every caller surfaces quota errors with a JSON-export action.
+- **Validation** (`store.ts`): unique `(room, hotspot)` across stages, hidden items and the final target (`findSpotConflicts`, auto-repair on load, `configProblems` blocks save/export/share/play in the director); duplicate mini-games rejected; riddle options drop empties (fewer than 2 => degrades to a search); codes 3–6 digits, lock UI follows the real length.
+- **Director**: occupied objects are disabled + shown as chips; changing room picks the first free object; number inputs clamp on blur.
+- Demo: `family-tree` is the full overlay board; photo colour is a true orange `#F28C28`. Timers: target-shooting / hobbies-runner 30 s -> 50 s rounds, par 35 -> 55.
+- House3D rebuilds itself after `webglcontextlost` (player position and progress kept). Favicon is an inline data URI.
+- **Tests**: `node tools/verify-v9.cjs <dev-url> <big-image.png>` (43 checks, needs the dev server) and `node tools/look-test.cjs <url>`.
