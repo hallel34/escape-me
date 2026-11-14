@@ -746,12 +746,16 @@ export function buildEntranceDecor(scene: THREE.Scene): void {
   coatCols.forEach((cc, i) => {
     const hx = 5.38 + i * 0.34;
     cyl(g, 0.012, 0.012, 0.09, 8, hx, 1.6, -0.65, M.brass, { rotX: Math.PI / 2.5 });
-    const coat = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.72, 10),
-      new THREE.MeshStandardMaterial({ color: cc, roughness: 1 }));
-    coat.scale.set(1, 1, 0.45);
-    coat.position.set(hx, 1.2, -0.62);
-    coat.castShadow = true;
-    g.add(coat);
+    // hanging coat: body + rounded shoulders + two sleeves (was a plain cone)
+    const cm = new THREE.MeshStandardMaterial({ color: cc, roughness: 1 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.19, 0.74, 14), cm);
+    body.scale.set(1, 1, 0.38); body.position.set(hx, 1.16, -0.63); body.castShadow = true; g.add(body);
+    const sh = new THREE.Mesh(new THREE.SphereGeometry(0.155, 14, 10), cm);
+    sh.scale.set(1.05, 0.42, 0.4); sh.position.set(hx, 1.53, -0.63); g.add(sh);
+    [-1, 1].forEach((sd) => {
+      const sl = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.56, 8), cm);
+      sl.position.set(hx + sd * 0.17, 1.24, -0.625); sl.rotation.z = sd * 0.1; g.add(sl);
+    });
   });
   // hat on the third hook
   cyl(g, 0.09, 0.09, 0.02, 14, 5.38 + 2 * 0.34 - 0.34 + 0.34, 1.58, -0.63,
@@ -768,6 +772,22 @@ export function buildEntranceDecor(scene: THREE.Scene): void {
   mir.add(glass);
   mir.position.set(4.55, 1.5, -0.7);
   g.add(mir);
+  /* loose shoes kicked off next to the doormat */
+  ([[5.62, 1.12, 0.5, 0x2a4a7a], [5.74, 1.2, 0.62, 0x2a4a7a], [5.5, -0.18, -1.2, 0x8c3b2a], [5.62, -0.14, -1.05, 0x8c3b2a]] as const).forEach(([sx, sz, ry, sc]) => {
+    const sh = new THREE.Mesh(shoeGeo, new THREE.MeshStandardMaterial({ color: sc, roughness: 0.7 }));
+    sh.position.set(sx, 0.012, sz); sh.rotation.y = ry; sh.castShadow = true;
+    g.add(sh);
+  });
+  /* table lamp on the console: warm pool of light (its bulb is in tools/bake/bake.py) */
+  cyl(g, 0.055, 0.07, 0.025, 16, 3.7, 0.79, -0.42, M.brass);
+  cyl(g, 0.012, 0.012, 0.26, 8, 3.7, 0.92, -0.42, M.brass);
+  cyl(g, 0.085, 0.13, 0.19, 20, 3.7, 1.13, -0.42,
+    new THREE.MeshStandardMaterial({ color: 0xf6e7c8, roughness: 0.9, emissive: 0xffc27a, emissiveIntensity: 0.75, side: THREE.DoubleSide }));
+  /* a bag left under the coats + a key shelf with small frames */
+  box(g, 0.34, 0.3, 0.16, 5.5, 0.15, -0.62, new THREE.MeshStandardMaterial({ color: 0x6a4a2e, roughness: 0.8 }), { shadow: true });
+  box(g, 0.5, 0.025, 0.12, 5.0, 1.12, -0.66, M.shelfWood, { shadow: true });
+  box(g, 0.12, 0.16, 0.015, 4.86, 1.21, -0.67, M.darkWood);
+  box(g, 0.1, 0.13, 0.015, 5.04, 1.195, -0.67, M.trim);
   /* umbrella stand by the door */
   cyl(g, 0.09, 0.07, 0.5, 12, 6.25, 0.25, 1.05, M.darkMetal);
   const umb = cyl(g, 0.008, 0.008, 0.75, 6, 6.22, 0.6, 1.03, M.trimWood, { rotZ: 0.12 });

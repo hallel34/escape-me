@@ -56,6 +56,7 @@ ceiling_light(-3.85, -0.3, 110)     # living south
 bulb(4.15, 1.66, -2.5, 170, 0.1)   # dining pendant
 bulb(-2.92, 1.5, -0.72, 45)         # floor lamp
 bulb(-0.91, 1.05, 1.75, 22)         # bedside lamp
+bulb(3.7, 1.16, -0.42, 30)          # entrance console lamp
 
 # ---- collect architecture ----
 def under_arch(o):

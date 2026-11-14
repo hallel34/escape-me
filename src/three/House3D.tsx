@@ -926,7 +926,17 @@ export default function House3D(props: House3DProps) {
       scene.add(keyRing);
       place('phDrawer', { x: 4.15, z: 1.6, rotY: Math.PI, fitH: 0.78, collide: true, fb: [1.2, 0.78, 0.6] }); // shoe cabinet
       place('phPlantSmall', { x: 4.45, z: 1.62, y: 0.78, s: 1.0, fb: [0.17, 0.27, 0.17] });
-      place('rugRound', { x: 5.0, z: 0.85, y: 0.006, s: 2.4, fb: [2.2, 0.02, 2.2] });
+      {
+        // woven entry rug (photo texture) instead of the flat cartoon disc
+        const t = makePhotoTexture(PHOTO.rug, { mirror: false });
+        t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+        const er = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.1), new THREE.MeshStandardMaterial({ map: t, roughness: 1 }));
+        er.rotation.x = -Math.PI / 2;
+        er.position.set(4.85, 0.011, 0.65);
+        scene.add(er);
+      }
+      place('phFrameC', { x: 4.15, z: 1.9, y: 1.32, rotY: Math.PI, fitW: 0.62, fb: [0.62, 0.48, 0.03] });
+      place('phFrameC', { x: 3.5, z: 1.3, y: 1.45, rotY: Math.PI / 2, fitW: 0.46, fb: [0.46, 0.36, 0.03] });
 
       /* ---------------- HALLWAY ---------------- */
       place('wardrobe', { x: 2.6, z: -0.4, s: 2.55, collide: true, fb: [1.0, 2.17, 0.64] }); // hall closet
@@ -1281,6 +1291,7 @@ export default function House3D(props: House3DProps) {
         const p = propsRef.current;
         if (t.kind === 'door') {
           t.door.latch = !t.door.latch;
+          recenter = true;
         } else if (t.kind === 'stage') {
           if (t.spot.done) showToastRef.current('כבר פתרתם את השלב הזה ✓');
           else p.onStage(t.spot.stageIndex);
@@ -1366,49 +1377,85 @@ export default function House3D(props: House3DProps) {
       window.addEventListener('keydown', onKeyDown);
       window.addEventListener('keyup', onKeyUp);
 
-      /* ---- pointer look: pointer lock (mouse) + drag fallback ---- */
+      /* ---- look control (v8.1 rewrite) ----
+         ONE code path for mouse drag, touch drag and pointer lock:
+         - yaw and pitch are separate accumulators (camera order is YXZ, roll is
+           forced to 0), so sideways motion can never tilt the view;
+         - pitch is hard-clamped to +-60deg from the horizon;
+         - every event delta is sanitised (finite, capped) so one bogus event
+           (pointer-lock engage spike, capture loss, tab switch) cannot throw the
+           camera at the ceiling;
+         - pointer lock is opt-in (double-click) instead of being requested in
+           the middle of a drag, which is what used to pin the view upwards. */
+      const PITCH_MAX = THREE.MathUtils.degToRad(60);
+      const LOOK_SENS = 0.0048;         // rad per CSS px, identical for every input type
+      const MAX_STEP = 90;              // px per event; anything larger is a glitch, not a hand
       let locked = false;
+      let skipLockEvents = 0;
       let dragging = false;
       let lookId: number | null = null;
       let lastPX = 0; let lastPY = 0;
+      let recenter = false;
+      const applyLook = (dxRaw: number, dyRaw: number) => {
+        if (!Number.isFinite(dxRaw) || !Number.isFinite(dyRaw)) return;
+        const dx = THREE.MathUtils.clamp(dxRaw, -MAX_STEP, MAX_STEP);
+        let dy = THREE.MathUtils.clamp(dyRaw, -MAX_STEP, MAX_STEP);
+        // a mostly-sideways move is a pure turn: no tilt at all
+        if (Math.abs(dy) <= Math.abs(dx) * 0.3) dy = 0;
+        recenter = false;
+        player.yaw -= dx * LOOK_SENS;
+        if (player.yaw > Math.PI) player.yaw -= Math.PI * 2;
+        else if (player.yaw < -Math.PI) player.yaw += Math.PI * 2;
+        player.pitch = THREE.MathUtils.clamp(player.pitch - dy * LOOK_SENS, -PITCH_MAX, PITCH_MAX);
+      };
+      const endDrag = () => { dragging = false; lookId = null; };
       const onPointerDown = (e: PointerEvent) => {
-        if (lookId !== null && e.pointerType !== 'mouse') return;
+        if (locked) return;
+        if (lookId !== null && e.pointerType !== 'mouse') return; // one look finger at a time
         dragging = true;
         lookId = e.pointerId;
         lastPX = e.clientX; lastPY = e.clientY;
-        if (e.pointerType === 'mouse' && !locked) {
-          try {
-            const r = canvas.requestPointerLock() as unknown;
-            if (r && typeof (r as { catch?: unknown }).catch === 'function') {
-              (r as Promise<void>).catch(() => undefined);
-            }
-          } catch { /* pointer lock unavailable — drag look still works */ }
-        }
+        try { canvas.setPointerCapture(e.pointerId); } catch { /* capture is a nicety */ }
       };
       const onPointerMove = (e: PointerEvent) => {
         if (locked || !dragging || e.pointerId !== lookId) return;
+        if (e.pointerType === 'mouse' && e.buttons === 0) { endDrag(); return; } // button released off-canvas
         const dx = e.clientX - lastPX;
         const dy = e.clientY - lastPY;
         lastPX = e.clientX; lastPY = e.clientY;
-        const sens = e.pointerType === 'mouse' ? 0.0042 : 0.0058;
-        player.yaw -= dx * sens;
-        player.pitch = THREE.MathUtils.clamp(player.pitch - dy * sens, -1.15, 1.15);
+        applyLook(dx, dy);
       };
       const onPointerUp = (e: PointerEvent) => {
         if (e.pointerId !== lookId) return;
-        dragging = false; lookId = null;
+        try { canvas.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+        endDrag();
+      };
+      const onDblClick = () => {
+        if (locked || touchUi) return;
+        try {
+          const r = canvas.requestPointerLock() as unknown;
+          if (r && typeof (r as { catch?: unknown }).catch === 'function') (r as Promise<void>).catch(() => undefined);
+        } catch { /* pointer lock unavailable — drag look still works */ }
       };
       const onMouseMoveLock = (e: MouseEvent) => {
         if (!locked) return;
-        player.yaw -= e.movementX * 0.0022;
-        player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * 0.0022, -1.15, 1.15);
+        if (skipLockEvents > 0) { skipLockEvents--; return; } // browsers report a junk delta right after locking
+        applyLook(e.movementX, e.movementY);
       };
-      const onLockChange = () => { locked = document.pointerLockElement === canvas; };
+      const onLockChange = () => {
+        locked = document.pointerLockElement === canvas;
+        skipLockEvents = 2;
+        endDrag();
+      };
+      const onBlur = () => { endDrag(); keys.clear(); };
       canvas.style.touchAction = 'none';
       canvas.addEventListener('pointerdown', onPointerDown);
+      canvas.addEventListener('lostpointercapture', onPointerUp);
+      canvas.addEventListener('dblclick', onDblClick);
       window.addEventListener('pointermove', onPointerMove);
       window.addEventListener('pointerup', onPointerUp);
       window.addEventListener('pointercancel', onPointerUp);
+      window.addEventListener('blur', onBlur);
       document.addEventListener('mousemove', onMouseMoveLock);
       document.addEventListener('pointerlockchange', onLockChange);
 
@@ -1464,13 +1511,13 @@ export default function House3D(props: House3DProps) {
 
       /* ---- debug hooks (automated verification) ---- */
       interface HouseDebug {
-        teleport(room: RoomId): void;
+        teleport(room: RoomId, keepPitch?: boolean): void;
         teleportToHotspot(room: RoomId, hotspot: string): void;
         interact(): void;
         unreachable(): string[];
         exportGLB(): Promise<string>;
         prompt(): string | null;
-        pos(): { x: number; z: number; room: RoomId };
+        pos(): { x: number; z: number; room: RoomId; yaw: number; pitch: number; eye: number; roll: number };
       }
       const exportGLB = async (): Promise<string> => {
         const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
@@ -1492,12 +1539,12 @@ export default function House3D(props: House3DProps) {
       };
       const dbg: HouseDebug = {
         exportGLB,
-        teleport(room: RoomId) {
+        teleport(room: RoomId, keepPitch = false) {
           const [cx, cz] = ROOM_CENTERS[room];
           const [fx, fz] = ROOM_FOCAL[room];
           player.x = cx; player.z = cz;
           player.yaw = Math.atan2(-(fx - cx), -(fz - cz));
-          player.pitch = 0;
+          if (!keepPitch) player.pitch = 0;
           vel.x = 0; vel.z = 0;
         },
         teleportToHotspot(room: RoomId, hotspot: string) {
@@ -1554,7 +1601,7 @@ export default function House3D(props: House3DProps) {
           return bad;
         },
         prompt() { return lastPrompt; },
-        pos() { return { x: player.x, z: player.z, room: roomAt(player.x, player.z) }; },
+        pos() { return { x: player.x, z: player.z, room: roomAt(player.x, player.z), yaw: player.yaw, pitch: player.pitch, eye: camera.position.y, roll: camera.rotation.z }; },
       };
       (window as unknown as { __escapeHouse?: HouseDebug }).__escapeHouse = dbg;
 
@@ -1612,12 +1659,18 @@ export default function House3D(props: House3DProps) {
         const moving = Math.hypot(vel.x, vel.z) > 0.4;
         if (moving) bobPhase += dt * speed * 2.1;
         camera.position.set(player.x, 1.6 + (moving ? Math.sin(bobPhase) * 0.022 : 0), player.z);
-        camera.rotation.y = player.yaw;
-        camera.rotation.x = player.pitch;
+        // after a door / room change the view eases back to a level horizon
+        if (recenter && !dragging) {
+          player.pitch *= Math.exp(-dt * 10);
+          if (Math.abs(player.pitch) < 0.004) { player.pitch = 0; recenter = false; }
+        }
+        player.pitch = THREE.MathUtils.clamp(player.pitch, -PITCH_MAX, PITCH_MAX);
+        camera.rotation.set(player.pitch, player.yaw, 0); // order YXZ: yaw, then pitch, never roll
 
         /* current room label */
         const rid = roomAt(player.x, player.z);
         if (rid !== lastRoom) {
+          if (lastRoom !== '') recenter = true;
           lastRoom = rid;
           const [scx, scz] = ROOM_CENTERS[rid];
           spot.position.set(scx, 2.62, scz);
@@ -1750,6 +1803,9 @@ export default function House3D(props: House3DProps) {
         document.removeEventListener('mousemove', onMouseMoveLock);
         document.removeEventListener('pointerlockchange', onLockChange);
         canvas.removeEventListener('pointerdown', onPointerDown);
+        canvas.removeEventListener('lostpointercapture', onPointerUp);
+        canvas.removeEventListener('dblclick', onDblClick);
+        window.removeEventListener('blur', onBlur);
         if (joyBase) {
           joyBase.removeEventListener('pointerdown', onJoyDown);
           joyBase.removeEventListener('pointermove', onJoyMove);
@@ -1829,7 +1885,7 @@ export default function House3D(props: House3DProps) {
         </div>
       ) : null}
       {touchUi ? <div className="house3d-lookhint">גררו על המסך כדי להסתכל מסביב 👆</div> : null}
-      <div className="house3d-help">⌨️ WASD / חצים לתנועה · 🖱️ גרירה או לחיצה לנעילת מצביע · E לפעולה · Shift לריצה</div>
+      <div className="house3d-help">⌨️ WASD / חצים לתנועה · 🖱️ גרירה למבט · לחיצה כפולה לנעילת מצביע · E לפעולה · Shift לריצה</div>
       <div className="house3d-toast" ref={toastRef} role="status" />
       {loading ? (
         <div className="house3d-loading">
