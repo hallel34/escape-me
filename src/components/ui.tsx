@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 export function Clapper() {
   return <div className="clapper" aria-hidden="true" />;
@@ -16,20 +16,23 @@ export function ScreenTitle({ title, subtitle }: { emoji?: string; title: string
   );
 }
 
-export function TextField({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
+export function TextField({ label, value, onChange, placeholder, error, testId }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; error?: string | null; testId?: string }) {
+  const id = useId();
   return (
     <div className="field">
-      <label>{label}</label>
-      <input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+      <label htmlFor={id}>{label}</label>
+      <input id={id} data-testid={testId} value={value} placeholder={placeholder} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-err` : undefined} onChange={(e) => onChange(e.target.value)} />
+      {error ? <span id={`${id}-err`} className="field-error" role="alert">{error}</span> : null}
     </div>
   );
 }
 
 export function TextAreaField({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
+  const id = useId();
   return (
     <div className="field">
-      <label>{label}</label>
-      <textarea value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+      <label htmlFor={id}>{label}</label>
+      <textarea id={id} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
     </div>
   );
 }
@@ -40,6 +43,7 @@ export function TextAreaField({ label, value, onChange, placeholder }: { label: 
  * not on every keystroke, which used to snap an empty field straight to 0.
  */
 export function NumberField({ label, value, onChange, min, max, integer = true }: { label: string; value: number; onChange: (v: number) => void; min?: number; max?: number; integer?: boolean }) {
+  const id = useId();
   const [text, setText] = useState(String(value));
   const [focused, setFocused] = useState(false);
   useEffect(() => { if (!focused) setText(String(value)); }, [value, focused]);
@@ -55,9 +59,9 @@ export function NumberField({ label, value, onChange, min, max, integer = true }
   };
   return (
     <div className="field">
-      <label>{label}</label>
+      <label htmlFor={id}>{label}</label>
       <input
-        type="number" inputMode={integer ? 'numeric' : 'decimal'} value={text} min={min} max={max}
+        id={id} type="number" inputMode={integer ? 'numeric' : 'decimal'} value={text} min={min} max={max}
         onFocus={() => setFocused(true)}
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}
@@ -69,12 +73,12 @@ export function NumberField({ label, value, onChange, min, max, integer = true }
 
 export function StringListField({ label, values, onChange, placeholder }: { label: string; values: string[]; onChange: (v: string[]) => void; placeholder?: string }) {
   return (
-    <div className="field">
-      <label>{label}</label>
+    <div className="field" role="group" aria-label={label}>
+      <span className="field-legend">{label}</span>
       {values.map((v, i) => (
         <div className="list-row" key={i}>
-          <input value={v} placeholder={placeholder} onChange={(e) => { const n = [...values]; n[i] = e.target.value; onChange(n); }} />
-          <button type="button" className="icon-btn" aria-label="הסרה" onClick={() => onChange(values.filter((_, j) => j !== i))}>✕</button>
+          <input aria-label={`${label} — פריט ${i + 1}`} value={v} placeholder={placeholder} onChange={(e) => { const n = [...values]; n[i] = e.target.value; onChange(n); }} />
+          <button type="button" className="icon-btn" aria-label={`הסרת פריט ${i + 1} מתוך ${label}`} onClick={() => onChange(values.filter((_, j) => j !== i))}>✕</button>
         </div>
       ))}
       <button type="button" className="btn btn-ghost" style={{ color: 'var(--wood-dark)', boxShadow: 'inset 0 0 0 2px var(--wood)' }} onClick={() => onChange([...values, ''])}>+ הוספה</button>
@@ -84,12 +88,12 @@ export function StringListField({ label, values, onChange, placeholder }: { labe
 
 export function PairsListField({ label, values, onChange }: { label: string; values: { label: string; emoji: string }[]; onChange: (v: { label: string; emoji: string }[]) => void }) {
   return (
-    <div className="field">
-      <label>{label}</label>
+    <div className="field" role="group" aria-label={label}>
+      <span className="field-legend">{label}</span>
       {values.map((v, i) => (
         <div className="list-row" key={i}>
-          <input style={{ maxWidth: 64, flex: 'none' }} value={v.emoji} placeholder="😀" onChange={(e) => { const n = [...values]; n[i] = { ...n[i], emoji: e.target.value }; onChange(n); }} />
-          <input value={v.label} placeholder="תווית" onChange={(e) => { const n = [...values]; n[i] = { ...n[i], label: e.target.value }; onChange(n); }} />
+          <input aria-label={`${label} — אימוג'י של פריט ${i + 1}`} style={{ maxWidth: 64, flex: 'none' }} value={v.emoji} placeholder="😀" onChange={(e) => { const n = [...values]; n[i] = { ...n[i], emoji: e.target.value }; onChange(n); }} />
+          <input aria-label={`${label} — טקסט של פריט ${i + 1}`} value={v.label} placeholder="תווית" onChange={(e) => { const n = [...values]; n[i] = { ...n[i], label: e.target.value }; onChange(n); }} />
           <button type="button" className="icon-btn" aria-label="הסרה" onClick={() => onChange(values.filter((_, j) => j !== i))}>✕</button>
         </div>
       ))}

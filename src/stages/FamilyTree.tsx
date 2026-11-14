@@ -162,7 +162,7 @@ export function Editor({ content, onChange }: StageEditorProps<FamilyTreeContent
           </div>
           <div className="field">
             <label>דור</label>
-            <select value={slot.gen} onChange={(e) => updateSlot(slot.id, { gen: Number(e.target.value) as 0 | 1 | 2 })}>
+            <select aria-label={`דור של ${slot.role || slot.name || 'בן משפחה'}`} value={slot.gen} onChange={(e) => updateSlot(slot.id, { gen: Number(e.target.value) as 0 | 1 | 2 })}>
               <option value={0}>0 · סבים</option>
               <option value={1}>1 · הורים</option>
               <option value={2}>2 · ילדים</option>

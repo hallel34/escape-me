@@ -420,7 +420,7 @@ export function Editor({ content, onChange }: StageEditorProps<PhotoPuzzleConten
       <TextField label="כיתוב לתמונה" value={content.caption} onChange={(v) => onChange({ ...content, caption: v })} />
       <div className="field">
         <label>צבע למשימת הצילום</label>
-        <input type="color" className="photo-color-input" value={content.targetColor} onChange={(e) => onChange({ ...content, targetColor: e.target.value })} />
+        <input type="color" aria-label="צבע למשימת הצילום" className="photo-color-input" value={content.targetColor} onChange={(e) => onChange({ ...content, targetColor: e.target.value })} />
       </div>
       <TextField label="שם הצבע (למשל: כתום, אדום־כתום, טורקיז)" value={content.targetColorName} onChange={(v) => onChange({ ...content, targetColorName: v })} />
     </div>

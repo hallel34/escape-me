@@ -20,14 +20,14 @@ const DEFAULT_SPOTS: { room: RoomId; hotspot: string }[] = [
   { room: 'hallway', hotspot: 'picture' },
 ];
 
-export function defaultWorld(celebrantName: string, stageOrder: StageType[]): WorldConfig {
+export function defaultWorld(_celebrantName: string, stageOrder: StageType[]): WorldConfig {
   const placements: WorldConfig['placements'] = {};
   stageOrder.forEach((t, i) => {
     const spot = DEFAULT_SPOTS[i % DEFAULT_SPOTS.length];
     placements[t] = { room: spot.room, hotspot: spot.hotspot, mode: 'overlay' };
   });
   return {
-    goal: `המתנה של ${celebrantName} נעולה ומחכה איפשהו בבית! פתרו את כל החידות, אספו את הפריטים בדרך — ופתחו את היעד הסופי.`,
+    goal: `המתנה של {שם} נעולה ומחכה איפשהו בבית! פתרו את כל החידות, אספו את הפריטים בדרך — ופתחו את היעד הסופי.`,
     placements,
     pickups: [],
     items: { ...PRESET_ITEMS },

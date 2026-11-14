@@ -78,3 +78,38 @@ Owner's reference is an Unreal walkthrough of a real Israeli home (GI-lit, night
 - Items are re-readable: picking one up opens its note; tapping it in the bag (3D HUD, 2D list, and at in-room puzzles) opens it again.
 - Decor that hung across doorways (living painting, entrance mirror/hooks/shelf) moved onto real wall; pendants raised above eye level; free-standing cartoon coat rack removed. Rebaked.
 - Tests: `node tools/verify-v91.cjs <url>`.
+
+---
+
+## v10 (2026-11-14) — reliability pass from the QA report (branch `v10-reliability`)
+
+QA report was written against v7 (`6a6205c`); each finding was re-checked on v9.1 before work.
+
+| Finding | State on v9.1 | v10 |
+|---|---|---|
+| QA-01 partial draft lost | open | Draft (`escapeme.draft.v2`, any completeness + wizard step) is separate from the playable snapshot (`escapeme.lastgood.v2`). Legacy `escapeme.config.v1` is migrated, never deleted. Damaged data is parked under `escapeme.draft.corrupt` and offered as a download. |
+| QA-02 collisions | fixed in v9 | plus: a newly selected stage gets a free object immediately |
+| QA-03 per-type validation / white screen | open | `src/validation.ts` checks all 11 content shapes; `parseGame` refuses with field paths; `coerceDraft` repairs shapes for editing; `ErrorBoundary` |
+| QA-04 unreachable win condition | partly (duplicates) | required item must have a source (stage reward or hidden item) |
+| QA-05 refresh loses progress | open | per-game session (`escapeme.session.<gameId>`, id = content hash): results, bag, pickups, notes, carry, play time. Continue / Restart. |
+| QA-06 preview ≠ game for in-room | open | preview renders `InRoomPuzzle` with the same sanitised puzzle; overlay editor moved under "מתקדם" |
+| QA-07 no way back from a mini-game | open | "חזרה לבית" in every stage; exit to menu keeps the session |
+| QA-08 hints / penalties reset | open | carried per unfinished stage (penalties, hints, seconds). Also fixed: wrong code could be charged twice (side effect inside a state updater). |
+| QA-09 note unreadable | fixed in v9.1 | persisted in the session |
+| QA-10 name personalisation | open | `{שם}` variable in system/template text; leftover template text is a warning with a jump link (no blind replace) |
+| QA-11 editing load | open | quick path; one puzzle open at a time (content screen: 16 fields / ~1.9k px vs 89 / 8.8k) |
+| QA-12 labels | open | `useId` + `htmlFor` in shared fields, named list rows, labelled dialog |
+| QA-13 silent save failure | fixed in v9 | "נשמר" only after a successful write |
+| QA-14 link overwrites draft / privacy | open | linked game is played from the URL, never stored as the draft; privacy note says the link is encoded, not encrypted |
+| QA-15 total time | open | "זמן פתרון החידות" and "זמן משחק כולל" shown separately; background time not counted |
+| QA-16 empty name | partly | trimmed everywhere, inline error, blocks publish only |
+
+One readiness function for everything: `checkReadiness(config) -> { errors, warnings }` (each with path / step / stage). It gates play, share and import — never the saving of a draft.
+
+**Tests**: `npm test` (Vitest, 32) · `npm run test:e2e` (Playwright, starts Vite; 58 checks) · `node tools/verify-v9.cjs`, `tools/verify-v91.cjs`, `tools/look-test.cjs`.
+
+**Not covered** (stated, not assumed): full 3D play-through by normal navigation (only one doorway is walked by joystick under software GL); physical Android / iPhone; the overlay mini-games are not auto-played to completion (the full 2D run uses in-room puzzles for all five stages); screen-reader pass.
+
+**Not done from the brief**: mini-game internal state is not preserved when leaving (the stage restarts from a checkpoint, keeping penalties / hints / time); no practice mode; share stays a self-contained link (a short-link service or cloud storage is a product decision).
+
+**Pilot script (5 new creators, no coaching)**: (1) build a room for a real person from the quick path — time to a playable room; (2) personalise two puzzles — where they stall; (3) hand the link to a player on a phone — time to first success, stuck points, finished without help?; (4) enjoyment 1–5 with the reason. Suggested (unverified) targets: 4/5 creators playable in 5 min; 80% of players finish unaided; median enjoyment 4.

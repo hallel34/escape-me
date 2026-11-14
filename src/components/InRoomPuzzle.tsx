@@ -25,6 +25,7 @@ export default function InRoomPuzzle({
   const [searchStage, setSearchStage] = useState<'idle' | 'searching' | 'done'>('idle');
   const [solved, setSolved] = useState(false);
   const solvedRef = useRef(false);
+  const digitsRef = useRef('');
 
   const codeLen = (puzzle.code ?? '123').length;
 
@@ -44,17 +45,17 @@ export default function InRoomPuzzle({
 
   const pressDigit = (d: string) => {
     if (solved) return;
-    setDigits((prev) => {
-      const next = (prev + d).slice(0, codeLen);
-      if (next.length === codeLen) {
-        if (next === puzzle.code) window.setTimeout(solve, 180);
-        else {
-          fail(-15);
-          window.setTimeout(() => setDigits(''), 350);
-        }
-      }
-      return next;
-    });
+    // v10: side effects (penalty, solve) run ONCE per key press — they used to sit inside the
+    // state updater, which React may call twice (a wrong code could be charged double).
+    const next = (digitsRef.current + d).slice(0, codeLen);
+    digitsRef.current = next;
+    setDigits(next);
+    if (next.length < codeLen) return;
+    if (next === puzzle.code) window.setTimeout(solve, 180);
+    else {
+      fail(-15);
+      window.setTimeout(() => { digitsRef.current = ''; setDigits(''); }, 350);
+    }
   };
 
   const pickOption = (i: number) => {
@@ -92,7 +93,7 @@ export default function InRoomPuzzle({
                   type="button"
                   className="inroom-key"
                   data-key={k}
-                  onClick={() => { if (k === '⌫') setDigits((d) => d.slice(0, -1)); else pressDigit(k); }}
+                  onClick={() => { if (k === '⌫') { digitsRef.current = digitsRef.current.slice(0, -1); setDigits(digitsRef.current); } else pressDigit(k); }}
                 >
                   {k}
                 </button>

@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { GameConfig, InRoomPuzzle, RoomId, StageContent, StagePlacement, StageType, WorldConfig, WorldPickup } from '../types';
 import { STAGE_ORDER_ALL } from '../types';
 import { DEMO_CONFIG } from '../demo';
 import {
-  CODE_MAX, CODE_MIN, SAVE_ERROR_TEXT, SHARE_LINK_SAFE_LENGTH, configProblems, defaultWorld, encodeConfig, exportJSON,
-  firstFreeHotspot, hasRecording, normalizeConfig, parseImported, saveConfig, spotKey, spotUses, stripHeavy,
+  CODE_MAX, CODE_MIN, SAVE_ERROR_TEXT, SHARE_LINK_SAFE_LENGTH, defaultWorld, encodeConfig, exportJSON,
+  firstFreeHotspot, hasRecording, normalizeConfig, parseImportedDetailed, sanitizeInRoom, saveDraft, spotKey, spotUses, stripHeavy,
 } from '../store';
+import { NAME_VAR, checkReadiness, deepFill } from '../validation';
+import type { Issue } from '../validation';
+import InRoomPuzzleView from './InRoomPuzzle';
+import { hotspotDef, roomLabel } from '../world/catalog';
 import { compressImageSource, needsCompression } from '../lib/image';
 import { STAGE_META } from '../stages/registry';
 import { Clapper, StringListField, TextAreaField, TextField } from './ui';
@@ -16,10 +20,11 @@ import '../world/world-ui.css';
 const STEPS = ['פרטים', 'בחירת שלבים', 'מיקום בבית', 'תוכן', 'סיום ושיתוף'];
 
 function SelectField({ label, value, options, onChange, testId }: { label: string; value: string; options: { value: string; label: string; disabled?: boolean }[]; onChange: (v: string) => void; testId?: string }) {
+  const id = useId();
   return (
     <div className="field">
-      <label>{label}</label>
-      <select className="world-select" data-testid={testId} value={value} onChange={(e) => onChange(e.target.value)}>
+      <label htmlFor={id}>{label}</label>
+      <select id={id} className="world-select" data-testid={testId} value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map((o) => (<option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>))}
       </select>
     </div>
@@ -28,13 +33,22 @@ function SelectField({ label, value, options, onChange, testId }: { label: strin
 
 function clone<T>(v: T): T { return JSON.parse(JSON.stringify(v)) as T; }
 
-export default function Creator({ initial, onSave, onPlay, onBack }: { initial: GameConfig; onSave: (c: GameConfig) => void; onPlay: (c: GameConfig) => void; onBack: () => void }) {
+export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBack }: { initial: GameConfig; initialStep?: number; onSave: (c: GameConfig) => void; onPlay: (c: GameConfig) => void; onBack: () => void }) {
   const [draft, setDraft] = useState<GameConfig>(() => {
     const c = clone(initial);
     if (!c.world) c.world = defaultWorld(c.celebrantName, c.stageOrder);
     return c;
   });
-  const [step, setStep] = useState(0);
+  const [step, setStepRaw] = useState(initialStep);
+  /** one puzzle open at a time (accordion) instead of every field of every stage on one page */
+  const [openStage, setOpenStage] = useState<StageType | null>(null);
+  const [importIssues, setImportIssues] = useState<Issue[] | null>(null);
+  const titleRef = useRef<HTMLDivElement | null>(null);
+  const setStep = (n: number) => {
+    setStepRaw(n);
+    // land at the top of the new screen with focus on its title (keyboard / screen-reader order)
+    window.requestAnimationFrame(() => { window.scrollTo({ top: 0 }); titleRef.current?.focus(); });
+  };
   const [savedAt, setSavedAt] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -51,13 +65,14 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
   // AUTO-SAVE: debounce 600ms on any draft change
   useEffect(() => {
     if (firstRender.current) { firstRender.current = false; return; }
+    // The DRAFT is saved in whatever state it is (4 stages, no name…) together with the wizard step (QA-01).
     const id = window.setTimeout(() => {
-      const r = saveConfig(draft);
-      setSavedAt(r.ok);
-      setStorageError(r.ok ? null : SAVE_ERROR_TEXT[r.reason]); // never a silent failure
+      const r = saveDraft(draft, step);
+      setSavedAt(r.ok); // "נשמר" only after the write succeeded
+      setStorageError(r.ok ? null : SAVE_ERROR_TEXT[r.reason]);
     }, 600);
     return () => window.clearTimeout(id);
-  }, [draft]);
+  }, [draft, step]);
 
   const selected = draft.stageOrder;
   const canProceedStages = selected.length === 5;
@@ -65,7 +80,14 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
   const toggleStage = (t: StageType) => {
     setSavedAt(false);
     if (selected.includes(t)) setDraft({ ...draft, stageOrder: selected.filter((s) => s !== t) });
-    else if (selected.length < 5) setDraft({ ...draft, stageOrder: [...selected, t] });
+    else if (selected.length < 5) {
+      // a newly chosen stage gets a real, FREE spot right away (never an implicit / colliding default)
+      const w = draft.world as WorldConfig;
+      const taken = new Set(spotUses(w, selected).map((u) => u.key));
+      const cur = w.placements[t];
+      const spot = cur && !taken.has(spotKey(cur.room, cur.hotspot)) ? cur : { ...(cur ?? { mode: 'overlay' as const }), ...(firstFreeHotspot('living', taken) ?? { room: 'living' as RoomId, hotspot: 'sofa' }) };
+      setDraft({ ...draft, stageOrder: [...selected, t], world: { ...w, placements: { ...w.placements, [t]: spot } } });
+    }
   };
 
   const move = (i: number, dir: -1 | 1) => {
@@ -88,8 +110,32 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
     new Set(uses.filter((u) => !(u.kind === kind && u.id === id)).map((u) => u.key));
   const ownerOf = (room: RoomId, hotspot: string, kind: 'stage' | 'pickup' | 'final', id: string): string | null =>
     uses.find((u) => u.key === spotKey(room, hotspot) && !(u.kind === kind && u.id === id))?.owner ?? null;
-  const problems = configProblems(draft);
-  const blocked = problems.length > 0;
+  const readiness = checkReadiness(draft);
+  const blocked = readiness.errors.length > 0;
+  const nameError = draft.celebrantName.trim() === '' ? 'צריך לכתוב שם כדי לשחק או לשתף (הטיוטה נשמרת גם בלי שם).' : null;
+  const jumpTo = (is: Issue) => { if (is.stage) setOpenStage(is.stage); setStep(is.step); };
+  const readinessBox = (title: string) => (
+    <div className="readiness" data-testid="readiness">
+      {blocked ? (
+        <div className="problem-box" role="alert" data-testid="config-problems">
+          <strong>{title}</strong>
+          <ul>{readiness.errors.map((is) => (
+            <li key={is.path + is.message}>{is.message}{is.step !== step || is.stage ? <button type="button" className="link-btn" onClick={() => jumpTo(is)}>לתיקון ←</button> : null}</li>
+          ))}</ul>
+        </div>
+      ) : (
+        <div className="ok-box" role="status" data-testid="ready-ok">✅ המשחק פתיר ומוכן: 5 שלבים שונים, כל חפץ פנוי, ויש דרך לפתוח את היעד הסופי.</div>
+      )}
+      {readiness.warnings.length > 0 ? (
+        <div className="warn-box" data-testid="config-warnings">
+          <strong>פתיר — אבל עוד לא אישי:</strong>
+          <ul>{readiness.warnings.map((is) => (
+            <li key={is.path}>{is.message}<button type="button" className="link-btn" onClick={() => jumpTo(is)}>לעריכה ←</button></li>
+          ))}</ul>
+        </div>
+      ) : null}
+    </div>
+  );
   const patchPlacement = (t: StageType, next: Partial<StagePlacement>) => {
     const cur = placementOf(t);
     const merged = { ...cur, ...next };
@@ -176,9 +222,10 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
   };
 
   const applyImport = (text: string) => {
-    const parsed = parseImported(text);
-    if (parsed) { setDraft(parsed); setImportText(''); showToast('המשחק יובא בהצלחה ✓'); }
-    else showToast('הייבוא נכשל: הקובץ אינו JSON תקין של משחק EscapeMe (חייב לכלול שם, 5 שלבים שונים ותוכן).');
+    // Invalid input never replaces the current draft: it is refused with the exact reasons (QA-03).
+    const r = parseImportedDetailed(text);
+    if (r.ok) { setDraft(r.config); setImportText(''); setImportIssues(null); showToast('המשחק יובא בהצלחה ✓'); }
+    else { setImportIssues(r.issues); showToast('הייבוא נדחה — הטיוטה שלכם לא השתנתה'); }
   };
 
   return (
@@ -186,7 +233,7 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
       <Clapper />
       <div className="stepper">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <strong style={{ fontSize: 19 }}>🎬 במאי · יצירת משחק</strong>
+          <strong style={{ fontSize: 19 }} ref={titleRef} tabIndex={-1} data-testid="creator-title">🎬 במאי · {STEPS[step]}</strong>
           <span className="autosave-status">{savedAt ? 'נשמר אוטומטית ✓' : ''}</span>
         </div>
         <div style={{ height: 8 }} />
@@ -204,22 +251,21 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
           <button type="button" className="btn btn-green" onClick={downloadJSON}>⬇ ייצוא JSON עכשיו</button>
         </div>
       ) : null}
-      {step === 2 && blocked ? (
-        <div className="problem-box" role="alert" data-testid="config-problems">
-          <strong>צריך לתקן:</strong>
-          <ul>{problems.map((pr) => <li key={pr}>{pr}</li>)}</ul>
-        </div>
-      ) : null}
+      {step === 2 && blocked ? readinessBox('צריך לתקן לפני שאפשר לשחק:') : null}
 
       {step === 0 && (
         <div className="card">
           <h2 className="section-title">1 · פרטים</h2>
-          <TextField label="שם כלת בת המצווה" value={draft.celebrantName} onChange={(v) => setDraft({ ...draft, celebrantName: v })} placeholder="למשל: ערבה" />
+          <TextField label="שם כלת בת המצווה" value={draft.celebrantName} onChange={(v) => setDraft({ ...draft, celebrantName: v })} placeholder="למשל: ערבה" error={nameError} testId="name-input" />
           <label className="toggle-row">
             <span>הצגת התשובה הנכונה בסוף כל שלב</span>
             <span className="switch"><input type="checkbox" checked={draft.showAnswers} onChange={(e) => setDraft({ ...draft, showAnswers: e.target.checked })} /><span /></span>
           </label>
-          <p className="muted">💡 טיפ: שם + בחירת 5 שלבים — ואתם במשחק תוך שתי דקות. את התוכן אפשר לערוך אחר כך, הוא כבר מלא בדוגמה.</p>
+          <div className="quick-path">
+            <strong>⚡ מסלול מהיר</strong>
+            <p style={{ margin: '4px 0 8px' }}>כתבו שם — והתבנית המוכנה (5 חידות, מיקומים, תיק ויעד סופי) כבר פתירה. אחר כך אפשר לחזור ולהחליף פרטים אישיים, חידה אחת בכל פעם.</p>
+            <button type="button" className="btn btn-coral" data-testid="quick-path" disabled={!!nameError} onClick={() => setStep(4)}>⚡ דלגו ישר לסיום ולמשחק</button>
+          </div>
         </div>
       )}
 
@@ -283,11 +329,16 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
                 const p = placementOf(t);
                 const ir = p.inRoom;
                 return (
-                  <div key={t} style={{ borderTop: '2px dashed var(--wood)', paddingTop: 12 }}>
+                  <div key={t} className="acc" data-stage={t}>
+                    <button type="button" className="acc-head" aria-expanded={openStage === t} data-testid={`place-${t}`} onClick={() => setOpenStage(openStage === t ? null : t)}>
+                      <span style={{ flex: 1 }}>{m.emoji} {m.title}</span>
+                      <span className="acc-sub">{roomLabel(p.room)} · {hotspotDef(p.room, p.hotspot).label} · {p.mode === 'inroom' ? 'חידה בחדר' : 'מיני־משחק'}{readiness.errors.some((e) => e.stage === t && e.step === 2) ? ' · ⚠️' : ''}</span>
+                      <span aria-hidden="true">{openStage === t ? '▲' : '▼'}</span>
+                    </button>
+                    {openStage === t && (<div className="acc-body">
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <strong style={{ flex: 1 }}>{m.emoji} {m.title}</strong>
-                      <button type="button" className={`btn ${p.mode === 'overlay' ? 'btn-teal' : 'btn-ghost'}`} onClick={() => patchPlacement(t, { mode: 'overlay' })}>🎮 מיני־משחק</button>
-                      <button type="button" className={`btn ${p.mode === 'inroom' ? 'btn-teal' : 'btn-ghost'}`} onClick={() => patchPlacement(t, { mode: 'inroom' })}>🔍 חידה בחדר</button>
+                      <button type="button" className={`btn ${p.mode === 'overlay' ? 'btn-teal' : 'btn-ghost'}`} aria-pressed={p.mode === 'overlay'} onClick={() => patchPlacement(t, { mode: 'overlay' })}>🎮 מיני־משחק</button>
+                      <button type="button" className={`btn ${p.mode === 'inroom' ? 'btn-teal' : 'btn-ghost'}`} aria-pressed={p.mode === 'inroom'} onClick={() => patchPlacement(t, { mode: 'inroom' })}>🔍 חידה בחדר</button>
                     </div>
                     <div className="world-row">
                       <SelectField testId={`room-${t}`} label="חדר" value={p.room} options={roomOptions} onChange={(v) => patchPlacement(t, { room: v as RoomId })} />
@@ -322,8 +373,10 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
                           </>
                         )}
                         <TextField label="טקסט הצלחה" value={ir?.successText ?? ''} onChange={(v) => patchInRoom(t, { successText: v })} />
+                        <button type="button" className="btn btn-plum" data-testid={`preview-${t}`} onClick={() => setPreview(t)}>👁 תצוגה מקדימה של החידה בחדר</button>
                       </div>
                     )}
+                    </div>)}
                   </div>
                 );
               })}
@@ -377,20 +430,51 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
 
       {step === 3 && (
         <>
-          <div className="note">⚡ התוכן לדוגמה כבר מלא — אפשר לדלג ישר למשחק! שלב זה הוא רק למי שרוצה לערוך טקסטים.</div>
+          <div className="note">⚡ התוכן לדוגמה כבר מלא ופתיר — אפשר לדלג. לעריכה: פתחו חידה אחת בכל פעם.</div>
           {selected.map((t) => {
             const m = STAGE_META[t];
             const content = draft.contents[t] as StageContent & { instructions: string; hints: string[]; answerText: string };
             const Editor = m.Editor;
-            return (
-              <div className="card" key={t}>
-                <h3 className="section-title">{m.emoji} {m.title}</h3>
-                <Editor content={content} onChange={(next: StageContent) => patchContent(t, next)} />
-                <hr className="divider" />
-                <TextAreaField label="הוראות לשחקנים" value={content.instructions} onChange={(v) => patchContent(t, { ...content, instructions: v })} />
+            const inroom = placementOf(t).mode === 'inroom';
+            const open = openStage === t;
+            const issues = [...readiness.errors, ...readiness.warnings].filter((e) => e.stage === t && e.step === 3);
+            const common = (
+              <>
+                <TextAreaField label={`הוראות לשחקנים (${NAME_VAR} יוחלף בשם החוגגת)`} value={content.instructions} onChange={(v) => patchContent(t, { ...content, instructions: v })} />
                 <StringListField label="רמזים (עד 2)" values={content.hints} onChange={(v) => patchContent(t, { ...content, hints: v.slice(0, 2) })} placeholder="כתבו רמז…" />
-                <TextField label="תשובה / עובדה לסוף השלב (answerText)" value={content.answerText} onChange={(v) => patchContent(t, { ...content, answerText: v })} />
-                <button type="button" className="btn btn-plum" onClick={() => setPreview(t)}>👁 תצוגה מקדימה</button>
+                <TextField label="תשובה / עובדה שמוצגת בסוף השלב" value={content.answerText} onChange={(v) => patchContent(t, { ...content, answerText: v })} />
+              </>
+            );
+            return (
+              <div className="card acc" key={t} data-stage={t}>
+                <button type="button" className="acc-head" aria-expanded={open} data-testid={`content-${t}`} onClick={() => setOpenStage(open ? null : t)}>
+                  <span style={{ flex: 1 }}>{m.emoji} {m.title}</span>
+                  <span className="acc-sub">{inroom ? 'חידה בחדר' : 'מיני־משחק'}{issues.length ? ` · ⚠️ ${issues.length}` : ' · ✓'}</span>
+                  <span aria-hidden="true">{open ? '▲' : '▼'}</span>
+                </button>
+                {open && (
+                  <div className="acc-body">
+                    {issues.length ? <ul className="acc-issues">{issues.map((is) => <li key={is.path}>{is.message}</li>)}</ul> : null}
+                    {inroom ? (
+                      <>
+                        <div className="note" data-testid={`inroom-note-${t}`}>🔍 השלב הזה מוגדר כ<strong>חידה בחדר</strong> — השחקנים יראו את החידה שהוגדרה במסך "מיקום בבית", לא את המיני־משחק. <button type="button" className="link-btn" onClick={() => { setOpenStage(t); setStep(2); }}>לעריכת החידה בחדר ←</button></div>
+                        {common}
+                        <button type="button" className="btn btn-plum" data-testid={`preview-${t}`} onClick={() => setPreview(t)}>👁 תצוגה מקדימה (החידה בחדר)</button>
+                        <details className="advanced">
+                          <summary>מתקדם: תוכן המיני־משחק (לא פעיל כרגע, נשמר למקרה שתחליפו מצב)</summary>
+                          <Editor content={content} onChange={(next: StageContent) => patchContent(t, next)} />
+                        </details>
+                      </>
+                    ) : (
+                      <>
+                        <Editor content={content} onChange={(next: StageContent) => patchContent(t, next)} />
+                        <hr className="divider" />
+                        {common}
+                        <button type="button" className="btn btn-plum" data-testid={`preview-${t}`} onClick={() => setPreview(t)}>👁 תצוגה מקדימה</button>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -402,14 +486,9 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
           <h2 className="section-title" style={{ color: 'inherit' }}>5 · סיום ושיתוף</h2>
           <p>המשחק של <strong>{draft.celebrantName}</strong> · {selected.length} שלבים · {draft.showAnswers ? 'עם הצגת תשובות' : 'בלי הצגת תשובות'}</p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {blocked ? (
-              <div className="problem-box" role="alert" data-testid="config-problems">
-                <strong>לפני שמירה, שיתוף או משחק צריך לתקן:</strong>
-                <ul>{problems.map((pr) => <li key={pr}>{pr}</li>)}</ul>
-              </div>
-            ) : null}
+            {readinessBox('לפני משחק או שיתוף צריך לתקן (הטיוטה עצמה נשמרת בכל מקרה):')}
             <button type="button" className="btn btn-coral btn-big" data-testid="creator-play" disabled={blocked} onClick={() => { const c = ready(); if (c) onPlay(c); }}>▶ שחק עכשיו</button>
-            <button type="button" className="btn btn-teal" data-testid="creator-save" disabled={blocked} onClick={() => { const c = ready(); if (!c) return; const r = saveConfig(c); if (r.ok) { onSave(c); setStorageError(null); showToast('נשמר ✓'); } else { setStorageError(SAVE_ERROR_TEXT[r.reason]); showToast('השמירה נכשלה — ראו ההודעה למעלה'); } }}>💾 שמירה</button>
+            <button type="button" className="btn btn-teal" data-testid="creator-save" disabled={blocked} onClick={() => { const c = ready(); if (!c) return; const r = saveDraft(draft, step); if (r.ok) { onSave(c); setSavedAt(true); setStorageError(null); showToast('נשמר ✓'); } else { setSavedAt(false); setStorageError(SAVE_ERROR_TEXT[r.reason]); showToast('השמירה נכשלה — ראו ההודעה למעלה'); } }}>💾 שמירה</button>
             <button type="button" className="btn btn-mustard" data-testid="creator-share" disabled={blocked || busy} onClick={() => { void copyLink(); }}>{copied ? 'הועתק! ✓' : busy ? 'מכין קישור…' : '🔗 העתקת קישור לשיתוף'}</button>
             {hasRecording(draft) ? <p className="share-note" data-testid="audio-note">🎙️ שימו לב: במשחק יש הקלטה קולית. היא נשמרת במכשיר הזה ובייצוא JSON, אבל <strong>לא עוברת בקישור השיתוף</strong>.</p> : null}
             {shareNote ? <p className="share-note" data-testid="share-note" role="status" style={{ whiteSpace: 'pre-line' }}>{shareNote}</p> : null}
@@ -427,7 +506,14 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
                 <button type="button" className="btn btn-teal" onClick={() => applyImport(importText)}>ייבוא מהטקסט</button>
               </div>
             )}
-            <button type="button" className="btn btn-ghost" onClick={() => { setDraft(clone(DEMO_CONFIG)); showToast('אופס לדוגמה'); }}>↩ איפוס לדוגמה</button>
+            {importIssues ? (
+              <div className="problem-box" role="alert" data-testid="import-issues">
+                <strong>הייבוא נדחה — הטיוטה שלכם לא השתנתה. הבעיות בקובץ:</strong>
+                <ul>{importIssues.slice(0, 8).map((is) => <li key={is.path + is.message}>{is.message}{is.path ? <span className="muted" dir="ltr"> ({is.path})</span> : null}</li>)}</ul>
+              </div>
+            ) : null}
+            <p className="share-note" data-testid="privacy-note">🔓 חשוב לדעת: קישור השיתוף מכיל את <strong>כל תוכן המשחק, כולל התשובות</strong>. הוא מקודד כדי להתקצר, לא מוצפן — כל מי שמחזיק בקישור יכול לקרוא אותו. אל תכניסו למשחק מידע שלא הייתם שולחים בהודעה רגילה.</p>
+            <button type="button" className="btn btn-ghost" onClick={() => { if (window.confirm('לאפס לתבנית הדוגמה? הטיוטה הנוכחית תוחלף.')) { setDraft(clone(DEMO_CONFIG)); showToast('אופס לדוגמה'); } }}>↩ איפוס לדוגמה</button>
             {!canProceedStages ? <p style={{ margin: 0 }}>יש לבחור בדיוק 5 שלבים בשלב 2 כדי לשחק (נבחרו {selected.length}).</p> : null}
           </div>
         </div>
@@ -445,20 +531,28 @@ export default function Creator({ initial, onSave, onPlay, onBack }: { initial: 
 
       {preview && (() => {
         const PreviewPlayer = STAGE_META[preview].Player;
+        const pp = placementOf(preview);
+        const previewApi = { addPoints: () => undefined, finish: () => { setPreview(null); showToast('התצוגה הסתיימה'); }, feedback: (kind: 'good' | 'bad') => feedbackBuzz(kind) };
         return (
-          <div className="modal-overlay" role="dialog" aria-modal="true">
+          <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={`תצוגה מקדימה: ${STAGE_META[preview].title}`} data-testid="preview-modal" onKeyDown={(e) => { if (e.key === 'Escape') setPreview(null); }}>
             <div className="modal-frame pop-in">
               <Clapper />
               <div className="modal-frame-body">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                   <strong>👁 תצוגה מקדימה · {STAGE_META[preview].title}</strong>
-                  <button type="button" className="icon-btn" aria-label="סגירה" onClick={() => setPreview(null)}>✕</button>
+                  <button type="button" className="icon-btn" aria-label="סגירת התצוגה המקדימה" autoFocus onClick={() => setPreview(null)}>✕</button>
                 </div>
-                <PreviewPlayer
-                  content={draft.contents[preview]}
-                  celebrantName={draft.celebrantName}
-                  api={{ addPoints: () => undefined, finish: () => { setPreview(null); showToast('התצוגה הסתיימה'); }, feedback: (kind: 'good' | 'bad') => feedbackBuzz(kind) }}
-                />
+                {pp.mode === 'inroom' ? (
+                  /* the SAME component and the SAME sanitised puzzle the player gets (QA-06) */
+                  <InRoomPuzzleView
+                    puzzle={deepFill(sanitizeInRoom(pp.inRoom), draft.celebrantName)}
+                    hotspotLabel={hotspotDef(pp.room, pp.hotspot).label}
+                    roomLabel={roomLabel(pp.room)}
+                    api={previewApi}
+                  />
+                ) : (
+                  <PreviewPlayer content={deepFill(draft.contents[preview], draft.celebrantName)} celebrantName={draft.celebrantName} api={previewApi} />
+                )}
               </div>
             </div>
           </div>

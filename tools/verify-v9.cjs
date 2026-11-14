@@ -25,11 +25,12 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
     await page.goto(url);
     await page.getByText('במאי · יצירת משחק').click();
     await toStep(page, 3);
+    await page.locator('[data-testid=content-photo-puzzle]').click(); // v10: one puzzle open at a time
     await page.setInputFiles('[data-testid=photo-upload-input]', bigImage);
     await page.waitForFunction(() => /מתאימה לשיתוף/.test(document.querySelector('[data-testid=photo-upload-status]')?.textContent || ''), null, { timeout: 30000 });
     await page.waitForTimeout(900); // autosave debounce
     const info = await page.evaluate(async () => {
-      const c = JSON.parse(localStorage.getItem('escapeme.config.v1'));
+      const c = JSON.parse(localStorage.getItem('escapeme.draft.v2')).config;
       const u = c.contents['photo-puzzle'].imageUrl;
       const img = new Image(); img.src = u; await img.decode();
       const b64 = u.slice(u.indexOf(',') + 1);
@@ -47,8 +48,10 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
     const page2 = await newPage();
     await page2.goto(link);
     await page2.waitForSelector('.home-title');
-    const rt = await page2.evaluate(() => { const c = JSON.parse(localStorage.getItem('escapeme.config.v1') || 'null'); return c ? c.contents['photo-puzzle'].imageUrl : ''; });
-    const orig = await page.evaluate(() => JSON.parse(localStorage.getItem('escapeme.config.v1')).contents['photo-puzzle'].imageUrl);
+    // v10: a linked game is played from the link itself (it is never written into the draft)
+    const rt = await page2.evaluate(async () => { const s = await import('/src/store.ts'); const c = s.decodeConfig(location.hash.slice(3)); return c ? c.contents['photo-puzzle'].imageUrl : ''; });
+    const orig = await page.evaluate(() => JSON.parse(localStorage.getItem('escapeme.draft.v2')).config.contents['photo-puzzle'].imageUrl);
+    check('linked game is shown as "from a link" and not saved as the draft', /משחק שקיבלתם בקישור/.test(await page2.locator('body').innerText()));
     check('link decodes to the same photo after reload', rt === orig && rt.length > 1000, `${rt.length} chars`);
     check('no error banner on a good link', (await page2.locator('[data-testid=app-banner]').count()) === 0);
     check('no page errors (round trip)', page.errors.length + page2.errors.length === 0);
@@ -114,16 +117,17 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
     check('picker: exactly 5 distinct stages', (await page.locator('.selected-row').count()) === 5);
     await toStep(page, 1);
     // living: bookshelf (object #0) is values-card, tv is life-order. Moving photo-puzzle to the living room must pick a FREE object.
+    await page.locator('[data-testid=place-photo-puzzle]').click();
     await page.selectOption('[data-testid=room-photo-puzzle]', 'living');
     const picked = await page.locator('[data-testid=hotspot-photo-puzzle]').inputValue();
-    check('room change picks the first FREE object', !['bookshelf', 'tv'].includes(picked), picked);
+    check('room change picks the first FREE object', !['bookshelf', 'tv', 'sofa'].includes(picked), picked);
     const disabled = await page.locator('[data-testid=hotspot-photo-puzzle] option:disabled').allInnerTexts();
-    check('taken objects are marked and disabled', disabled.length === 2 && disabled.every((t) => /תפוס/.test(t)), disabled.join(' | '));
+    check('taken objects are marked and disabled', disabled.length === 3 && disabled.every((t) => /תפוס/.test(t)), disabled.join(' | '));
     check('occupancy chips shown', (await page.locator('.spot-chip.taken').count()) >= 2);
     check('no problems box while valid', (await page.locator('[data-testid=config-problems]').count()) === 0);
     // force a collision through the store and make sure save/export/share are blocked
-    await page.evaluate(() => { const c = JSON.parse(localStorage.getItem('escapeme.config.v1')); return c; });
     await toStep(page, 1);
+    await page.locator('[data-testid=content-compass-facts]').click();
     // numeric field: clear completely, type a new number, clamp on blur
     const num = page.locator('input[type=number]').nth(1); // bearing 0-359
     await num.click(); await num.fill('');
@@ -144,6 +148,7 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
     await page.getByText('במאי · יצירת משחק').click();
     await toStep(page, 2);
     // put the final target on the object of a stage via the UI is impossible (option disabled) — verify that directly:
+    await page.locator('[data-testid=place-life-order]').click();
     const ok = await page.evaluate(() => { const sel = document.querySelector('[data-testid=hotspot-life-order]'); const opt = [...sel.options].find((o) => o.value === 'bookshelf'); return !!opt && opt.disabled; });
     check('cannot select an object another stage already uses', ok);
   }
@@ -152,11 +157,11 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
   {
     const page = await newPage({}, () => {
       const orig = Storage.prototype.setItem;
-      Storage.prototype.setItem = function (k, v) { if (k === 'escapeme.config.v1') throw new DOMException('quota', 'QuotaExceededError'); return orig.call(this, k, v); };
+      Storage.prototype.setItem = function (k, v) { if (String(k).startsWith('escapeme.')) throw new DOMException('quota', 'QuotaExceededError'); return orig.call(this, k, v); };
     });
     await page.goto(url);
     await page.getByText('במאי · יצירת משחק').click();
-    await page.locator('.field input').first().fill('בדיקה');
+    await page.locator('[data-testid=name-input]').fill('בדיקה');
     await page.waitForSelector('[data-testid=storage-error]', { timeout: 5000 }).catch(() => {});
     const t = await page.locator('[data-testid=storage-error]').innerText().catch(() => '');
     check('QuotaExceededError shows a Hebrew banner with JSON export', /האחסון בדפדפן מלא/.test(t) && /ייצוא JSON/.test(t), t.slice(0, 50));
