@@ -51,9 +51,9 @@ ceiling_light(1.1, 0.0, 90)       # hallway
 ceiling_light(-3.85, 2.9, 200)    # kids
 ceiling_light(1.1, 2.9, 190)      # parents
 ceiling_light(4.95, 3.5, 130)     # bathroom
-bulb(-3.85, 1.66, -2.1, 420, 0.1)  # living pendant
+bulb(-3.85, 2.08, -2.1, 420, 0.1)  # living pendant
 ceiling_light(-3.85, -0.3, 110)     # living south
-bulb(4.15, 1.66, -2.5, 170, 0.1)   # dining pendant
+bulb(3.95, 1.98, -2.5, 170, 0.1)   # dining pendant
 bulb(-2.92, 1.5, -0.72, 45)         # floor lamp
 bulb(-0.91, 1.05, 1.75, 22)         # bedside lamp
 bulb(3.7, 1.16, -0.42, 30)          # entrance console lamp

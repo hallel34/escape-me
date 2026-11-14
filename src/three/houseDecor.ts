@@ -626,7 +626,7 @@ export function buildKitchenDecor(scene: THREE.Scene): void {
       new THREE.MeshStandardMaterial({ color: 0x2a6d8a, roughness: 0.4 }), 4);
     const mtx = new THREE.Matrix4();
     const spots: [number, number, number][] = [
-      [3.8, 0.7, -2.68], [4.6, 0.7, -2.68], [3.6, 0.7, -2.32], [4.4, 0.7, -2.32],
+      [3.6, 0.7, -2.68], [4.4, 0.7, -2.68], [3.4, 0.7, -2.32], [4.2, 0.7, -2.32],
     ];
     spots.forEach(([px, py, pz], i) => {
       mtx.makeTranslation(px, py, pz);
@@ -642,11 +642,11 @@ export function buildKitchenDecor(scene: THREE.Scene): void {
     // flowers for the Poly Haven ceramic vase placed by House3D
     // (vase on the table: base 0.69, rim ≈ 1.09)
     [0xe86a92, 0xf2a007, 0xe4572e].forEach((fc, i) => {
-      const stem = cyl(g, 0.004, 0.004, 0.3, 6, 4.15 + (i - 1) * 0.03, 1.0, -2.5 + (i % 2) * 0.03, M.leaf, { rotZ: (i - 1) * 0.25 });
+      const stem = cyl(g, 0.004, 0.004, 0.3, 6, 3.95 + (i - 1) * 0.03, 1.0, -2.5 + (i % 2) * 0.03, M.leaf, { rotZ: (i - 1) * 0.25 });
       stem.rotation.z = (i - 1) * 0.25;
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8),
         new THREE.MeshStandardMaterial({ color: fc, roughness: 0.7 }));
-      head.position.set(4.15 + (i - 1) * 0.055, 1.18, -2.5 + (i % 2) * 0.03);
+      head.position.set(3.95 + (i - 1) * 0.055, 1.18, -2.5 + (i % 2) * 0.03);
       g.add(head);
     });
     // (the dining pendant is the Poly Haven ceiling lamp, placed by House3D)
@@ -741,10 +741,11 @@ export function buildEntranceDecor(scene: THREE.Scene): void {
   g.add(shoes);
 
   /* Coat hooks row + coats + hat beside the coat rack (north wall) */
-  box(g, 0.7, 0.07, 0.03, 5.55, 1.62, -0.7, M.darkWood);
+  // (v9.1: hooks / mirror / shelf used to hang across the kitchen doorway — moved onto real wall)
+  box(g, 0.7, 0.07, 0.03, 5.98, 1.62, -0.7, M.darkWood);
   const coatCols = [0x374f63, 0x7a2e35];
   coatCols.forEach((cc, i) => {
-    const hx = 5.38 + i * 0.34;
+    const hx = 5.81 + i * 0.34;
     cyl(g, 0.012, 0.012, 0.09, 8, hx, 1.6, -0.65, M.brass, { rotX: Math.PI / 2.5 });
     // hanging coat: body + rounded shoulders + two sleeves (was a plain cone)
     const cm = new THREE.MeshStandardMaterial({ color: cc, roughness: 1 });
@@ -757,12 +758,6 @@ export function buildEntranceDecor(scene: THREE.Scene): void {
       sl.position.set(hx + sd * 0.17, 1.24, -0.625); sl.rotation.z = sd * 0.1; g.add(sl);
     });
   });
-  // hat on the third hook
-  cyl(g, 0.09, 0.09, 0.02, 14, 5.38 + 2 * 0.34 - 0.34 + 0.34, 1.58, -0.63,
-    new THREE.MeshStandardMaterial({ color: 0xc9b18a, roughness: 0.9 }));
-  cyl(g, 0.055, 0.06, 0.08, 12, 6.06 - 0.34 + 0.34, 1.62, -0.63,
-    new THREE.MeshStandardMaterial({ color: 0xc9b18a, roughness: 0.9 }));
-
   /* Mirror with frame on the entrance north wall */
   const mir = new THREE.Group();
   box(mir, 0.62, 0.82, 0.04, 0, 0, 0, M.trimWood);
@@ -770,7 +765,7 @@ export function buildEntranceDecor(scene: THREE.Scene): void {
     new THREE.MeshStandardMaterial({ color: 0xcfe0e2, metalness: 0.9, roughness: 0.08 }));
   glass.position.z = 0.025;
   mir.add(glass);
-  mir.position.set(4.55, 1.5, -0.7);
+  mir.position.set(3.95, 1.62, -0.7);
   g.add(mir);
   /* loose shoes kicked off next to the doormat */
   ([[5.62, 1.12, 0.5, 0x2a4a7a], [5.74, 1.2, 0.62, 0x2a4a7a], [5.5, -0.18, -1.2, 0x8c3b2a], [5.62, -0.14, -1.05, 0x8c3b2a]] as const).forEach(([sx, sz, ry, sc]) => {
@@ -784,10 +779,7 @@ export function buildEntranceDecor(scene: THREE.Scene): void {
   cyl(g, 0.085, 0.13, 0.19, 20, 3.7, 1.13, -0.42,
     new THREE.MeshStandardMaterial({ color: 0xf6e7c8, roughness: 0.9, emissive: 0xffc27a, emissiveIntensity: 0.75, side: THREE.DoubleSide }));
   /* a bag left under the coats + a key shelf with small frames */
-  box(g, 0.34, 0.3, 0.16, 5.5, 0.15, -0.62, new THREE.MeshStandardMaterial({ color: 0x6a4a2e, roughness: 0.8 }), { shadow: true });
-  box(g, 0.5, 0.025, 0.12, 5.0, 1.12, -0.66, M.shelfWood, { shadow: true });
-  box(g, 0.12, 0.16, 0.015, 4.86, 1.21, -0.67, M.darkWood);
-  box(g, 0.1, 0.13, 0.015, 5.04, 1.195, -0.67, M.trim);
+  box(g, 0.34, 0.3, 0.16, 6.0, 0.15, -0.6, new THREE.MeshStandardMaterial({ color: 0x6a4a2e, roughness: 0.8 }), { shadow: true });
   /* umbrella stand by the door */
   cyl(g, 0.09, 0.07, 0.5, 12, 6.25, 0.25, 1.05, M.darkMetal);
   const umb = cyl(g, 0.008, 0.008, 0.75, 6, 6.22, 0.6, 1.03, M.trimWood, { rotZ: 0.12 });
@@ -960,14 +952,14 @@ export function buildBathroomDecor(scene: THREE.Scene): void {
   g.add(towel2);
   box(g, 0.03, 0.03, 0.34, 6.4, 1.32, 4.3, M.steel); // its rail
   /* Bottles on the tub rim + a bath mat */
-  [3.95, 4.12].forEach((bx, i) => {
+  [3.9, 4.07].forEach((bx, i) => {
     cyl(g, 0.028, 0.028, 0.13, 10, bx, 0.675, 2.18,
       new THREE.MeshStandardMaterial({ color: [0x2a6d8a, 0xe86a92][i], roughness: 0.35 }));
   });
   const bathMat = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.5),
     new THREE.MeshStandardMaterial({ color: 0xa9c6c9, roughness: 1 }));
   bathMat.rotation.x = -Math.PI / 2;
-  bathMat.position.set(4.3, 0.012, 3.35);
+  bathMat.position.set(4.25, 0.012, 3.25);
   bathMat.receiveShadow = true;
   g.add(bathMat);
   /* Toilet brush holder + spare roll on the tank */

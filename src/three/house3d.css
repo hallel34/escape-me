@@ -36,13 +36,13 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   background: rgba(20, 14, 9, 0.66); border-radius: 999px; padding: 7px 14px;
 }
-.house3d-subrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.house3d-subrow { display: flex; align-items: center; justify-content: space-between; gap: 6px 8px; flex-wrap: wrap; }
 .house3d-room {
   white-space: nowrap; flex: none;
   color: #ffe2a0; font-size: 13px; font-weight: 800;
   background: rgba(20, 14, 9, 0.66); border-radius: 999px; padding: 4px 12px;
 }
-.house3d-chips { display: flex; gap: 4px; flex-wrap: nowrap; justify-content: flex-end; min-width: 0; overflow: hidden; }
+.house3d-chips { display: flex; gap: 4px; flex-wrap: nowrap; justify-content: flex-end; flex: none; }
 .house3d-chip {
   flex: none; white-space: nowrap;
   display: inline-flex; align-items: center; gap: 3px;
@@ -57,6 +57,7 @@
 .house3d-inv-title { font-size: 15px; }
 .house3d-inv-empty { color: rgba(255, 246, 233, 0.7); font-size: 12px; font-weight: 600; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
 .house3d-inv-chip {
+  border: none; font-family: inherit; cursor: pointer; pointer-events: auto; min-height: 32px;
   padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 800;
   background: rgba(255, 246, 233, 0.92); color: #33231a;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
@@ -165,3 +166,11 @@
   .house3d-joy { width: 112px; height: 112px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
   .house3d-interact { padding: 12px 22px; min-height: 48px; }
 }
+
+/* v9.1: item note reader (tap an inventory item) */
+.item-note-overlay { position: fixed; inset: 0; z-index: 80; background: rgba(15, 9, 5, 0.72); display: flex; align-items: center; justify-content: center; padding: 18px; direction: rtl; }
+.item-note { width: min(92vw, 400px); background: #fff6e0; color: #33231a; border-radius: 6px 18px 18px 18px; padding: 20px 18px 16px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); transform: rotate(-0.6deg); text-align: center; }
+.item-note-emoji { font-size: 44px; line-height: 1; }
+.item-note-title { font-size: 20px; font-weight: 900; margin: 6px 0 10px; }
+.item-note-text { font-size: 18px; font-weight: 600; line-height: 1.6; margin: 0 0 14px; white-space: pre-line; }
+.inventory-chip { border: none; font-family: inherit; cursor: pointer; }

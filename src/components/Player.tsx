@@ -10,6 +10,7 @@ import { defaultWorld } from '../store';
 import { hotspotDef, roomLabel } from '../world/catalog';
 import { buzz, exitFullscreen, feedbackBuzz, needsOrientationPermission, probeCamera, releaseWakeLock, requestOrientationPermission, requestWakeLock, tryFullscreen } from '../lib/device';
 import { isWebGLAvailable } from '../lib/webgl';
+import { resetHousePose } from '../three/housePose';
 import '../world/world-ui.css';
 
 const House3D = lazy(() => import('../three/House3D'));
@@ -39,6 +40,9 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
   const [inventory, setInventory] = useState<string[]>([]);
   const [takenPickups, setTakenPickups] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  /* v9.1: every item keeps its note (e.g. the code on the fridge note) and can be re-read from the bag */
+  const [itemNotes, setItemNotes] = useState<Record<string, string>>({});
+  const [inspect, setInspect] = useState<string | null>(null);
 
   const pointsRef = useRef(0);
   const elapsedRef = useRef(0);
@@ -117,7 +121,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     tryFullscreen(document.documentElement);
     wakeLockRef.current = await requestWakeLock();
     setResults([]); setStageIdx(0); setRunId((r) => r + 1);
-    setInventory([]); setTakenPickups([]);
+    setInventory([]); setTakenPickups([]); setItemNotes({}); setInspect(null); resetHousePose();
     resetStage();
     setPhase('house');
   }, [resetStage]);
@@ -137,10 +141,10 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     if (!pk || takenPickups.includes(pickupId)) return;
     setTakenPickups((prev) => [...prev, pickupId]);
     setInventory((prev) => (prev.includes(pk.itemId) ? prev : [...prev, pk.itemId]));
-    const item = world.items[pk.itemId];
-    showNotice(`🎉 ${pk.foundText}${item ? ` · קיבלתם: ${item.emoji} ${item.label}` : ''}`);
+    setItemNotes((prev) => ({ ...prev, [pk.itemId]: pk.foundText || 'מצאתם את זה בבית.' }));
+    setInspect(pk.itemId); // opens the note; it stays readable from the bag afterwards
     buzz(25);
-  }, [world, takenPickups, showNotice]);
+  }, [world, takenPickups]);
 
   const tryFinal = useCallback(() => {
     if (finalLockedReason) { showNotice(finalLockedReason); buzz(30); return; }
@@ -164,6 +168,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
       if (grant) {
         setInventory((prev) => (prev.includes(grant) ? prev : [...prev, grant]));
         setLastGranted(grant);
+        setItemNotes((prev) => ({ ...prev, [grant]: prev[grant] ?? `קיבלתם את הפריט הזה כשסיימתם את השלב "${STAGE_META[t].title}".` }));
       }
       setPhase('stage-done');
     },
@@ -182,10 +187,23 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
 
   const restart = () => {
     setResults([]); setStageIdx(0); setRunId((r) => r + 1);
-    setInventory([]); setTakenPickups([]); resetStage(); setPhase('intro');
+    setInventory([]); setTakenPickups([]); setItemNotes({}); setInspect(null); resetHousePose(); resetStage(); setPhase('intro');
   };
 
   const noticeEl = notice ? <div className="world-toast pop-in" role="status">{notice}</div> : null;
+
+  const inspectItem = inspect ? world.items[inspect] : null;
+  const inspectEl = inspect ? (
+    <div className="item-note-overlay" role="dialog" aria-modal="true" data-testid="item-note" onClick={() => setInspect(null)}>
+      <div className="item-note pop-in" onClick={(e) => e.stopPropagation()}>
+        <div className="item-note-emoji">{inspectItem?.emoji ?? '📦'}</div>
+        <div className="item-note-title">{inspectItem?.label ?? inspect}</div>
+        <p className="item-note-text">{itemNotes[inspect] ?? 'הפריט נמצא בתיק שלכם.'}</p>
+        <button type="button" className="btn btn-teal btn-big" data-testid="item-note-close" onClick={() => setInspect(null)}>הבנתי — חזרה למשחק</button>
+        <p className="muted" style={{ margin: '8px 0 0' }}>אפשר לקרוא שוב בכל רגע: לחצו על הפריט בתיק 🎒</p>
+      </div>
+    </div>
+  ) : null;
 
   const inventoryBar = (
     <div className="inventory-bar" data-testid="inventory-bar">
@@ -194,7 +212,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
         ? <span className="inventory-empty">עדיין ריק — אספו פריטים בבית</span>
         : inventory.map((id) => {
           const item = world.items[id];
-          return <span key={id} className="inventory-chip">{item ? `${item.emoji} ${item.label}` : id}</span>;
+          return <button key={id} type="button" className="inventory-chip" data-testid={`inv-${id}`} onClick={() => setInspect(id)}>{item ? `${item.emoji} ${item.label}` : id} 👁</button>;
         })}
     </div>
   );
@@ -298,6 +316,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
               onFinal={tryFinal}
               inventory={inventory.map((id) => ({ id, label: world.items[id]?.label ?? id, emoji: world.items[id]?.emoji ?? '📦' }))}
               onExit={onBack}
+              onInspectItem={setInspect}
             />
           </Suspense>
         ) : (
@@ -313,6 +332,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
         )}
         {webglOk ? null : <button type="button" className="btn btn-ghost" onClick={onBack}>🏠 יציאה</button>}
         {noticeEl}
+        {inspectEl}
       </div>
     );
   }
@@ -334,6 +354,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
           <button type="button" className="btn btn-mustard" disabled={hintsLeft <= 0} onClick={useHint}>💡 רמז (−50){hintsLeft > 0 ? ` · נותרו ${hintsLeft}` : ''}</button>
           <button type="button" className="btn btn-ghost" onClick={() => { resetStage(); setPhase('house'); }}>🏠 חזרה לבית</button>
         </div>
+        {inventory.length > 0 ? inventoryBar : null}
         {shownHint ? <div className="hint-bubble pop-in">💡 {shownHint}</div> : null}
         {placement?.inRoom ? (
           <InRoomPuzzle
@@ -347,6 +368,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
           <div className="card">החידה לא הוגדרה — חזרו לבית ובחרו חפץ אחר.</div>
         )}
         {noticeEl}
+        {inspectEl}
       </div>
     );
   }
@@ -401,6 +423,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
           )}
         </div>
         {noticeEl}
+        {inspectEl}
       </div>
     );
   }

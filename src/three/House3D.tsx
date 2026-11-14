@@ -9,6 +9,7 @@ import {
   makePhotoTexture, makeSparkleTexture, PHOTO,
 } from './canvasTextures';
 import { buildHouseDecor } from './houseDecor';
+import { getHousePose, setHousePose } from './housePose';
 import './house3d.css';
 
 import kitchenTileUrl from '../assets/tex-kitchen-tile.jpg';
@@ -35,7 +36,6 @@ import fridgeUrl from '../assets/models/fridge.glb?url';
 import microwaveUrl from '../assets/models/microwave.glb?url';
 import wardrobeUrl from '../assets/models/wardrobe.glb?url';
 import diningTableUrl from '../assets/models/dining-table.glb?url';
-import coatRackUrl from '../assets/models/coat-rack.glb?url';
 import rugRoundUrl from '../assets/models/rug-round.glb?url';
 import wallLampUrl from '../assets/models/wall-lamp.glb?url';
 import chairDeskUrl from '../assets/models/chair-desk.glb?url';
@@ -99,6 +99,8 @@ interface House3DProps {
   inventory?: { id: string; label: string; emoji: string }[];
   /** optional: exit button inside the HUD */
   onExit?: () => void;
+  /** optional: the player tapped an inventory item (re-read its note) */
+  onInspectItem?: (id: string) => void;
 }
 
 type SpotProp = House3DProps['spots'][number];
@@ -164,7 +166,7 @@ interface Anchor { p: [number, number, number]; s: [number, number] }
 const ANCHORS: Record<string, Anchor> = {
   'entrance:front-door': { p: [6.15, 1.2, 0.6], s: [-1, 0] },
   'entrance:key-bowl': { p: [3.95, 0.95, -0.38], s: [0, 1] },
-  'entrance:coat-rack': { p: [5.82, 1.2, -0.22], s: [-0.707, 0.707] },
+  'entrance:coat-rack': { p: [5.98, 1.25, -0.6], s: [0, 1] },
   'entrance:shoe-cabinet': { p: [3.95, 0.85, 1.32], s: [0, -1] },
   'living:bookshelf': { p: [-5.82, 1.25, -2.7], s: [1, 0] },
   'living:sofa': { p: [-4.2, 1.0, -2.35], s: [0, -1] },
@@ -178,7 +180,7 @@ const ANCHORS: Record<string, Anchor> = {
   'kitchen:oven': { p: [1.85, 0.95, -3.92], s: [0, 1] },
   'kitchen:counter': { p: [0.19, 1.05, -3.92], s: [0, 1] },
   'kitchen:kitchen-cabinet': { p: [-0.67, 1.0, -3.92], s: [0, 1] },
-  'kitchen:dining-table': { p: [4.15, 0.9, -1.9], s: [0.5, 0.86] },
+  'kitchen:dining-table': { p: [3.95, 0.9, -1.9], s: [0.5, 0.86] },
   'hallway:picture': { p: [1.2, 1.35, -0.38], s: [0, 1] },
   'hallway:mirror': { p: [0.2, 1.3, 0.38], s: [0, -1] },
   'hallway:hall-closet': { p: [2.6, 1.25, 0.02], s: [0, 1] },
@@ -689,7 +691,7 @@ export default function House3D(props: House3DProps) {
       kitchenCabinet: kitchenCabinetUrl, kitchenCabinetDrawer: kitchenCabinetDrawerUrl,
       kitchenCabinetUpper: kitchenCabinetUpperUrl, kitchenSink: kitchenSinkUrl, stove: stoveUrl,
       rangeHood: rangeHoodUrl, fridge: fridgeUrl, microwave: microwaveUrl, wardrobe: wardrobeUrl,
-      diningTable: diningTableUrl, coatRack: coatRackUrl,
+      diningTable: diningTableUrl, 
       rugRound: rugRoundUrl, wallLamp: wallLampUrl,       chairDesk: chairDeskUrl, computerScreen: computerScreenUrl, bedBunk: bedBunkUrl,
       bedDouble: bedDoubleUrl, tableLamp: tableLampUrl,       phSofa: phSofaUrl, phArmchair: phArmchairUrl, phCoffeeTable: phCoffeeTableUrl,
       phCeilingLamp: phCeilingLampUrl, phKettle: phKettleUrl, phDiningChair: phDiningChairUrl,
@@ -862,7 +864,7 @@ export default function House3D(props: House3DProps) {
       place('phPlantTall', { x: -5.95, z: -4.45, fitH: 1.45, collide: true, fb: [0.5, 1.4, 0.5] });
       place('phPillows', { x: -4.75, z: -1.3, y: 0.47, rotY: Math.PI, fitW: 0.62, fb: [0.6, 0.4, 0.4] });
       place('phFrameC', { x: -5.7, z: -4.905, y: 1.45, fitW: 0.85, fb: [0.85, 0.65, 0.03] });
-      place('phFrameC', { x: -4.2, z: 0.705, y: 1.5, rotY: Math.PI, fitW: 0.9, fb: [0.9, 0.7, 0.03] });
+      place('phFrameC', { x: -5.4, z: 0.705, y: 1.5, rotY: Math.PI, fitW: 0.9, fb: [0.9, 0.7, 0.03] });
       place('phFrameC', { x: -1.295, z: -3.6, y: 1.4, rotY: -Math.PI / 2, fitW: 0.7, fb: [0.7, 0.54, 0.03] });
       place('floorLamp', { x: -2.92, z: -0.72, s: 1.9, fb: [0.23, 1.63, 0.23] });
       const lampGlow = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -913,17 +915,17 @@ export default function House3D(props: House3DProps) {
       place('phKettle', { x: -0.78, z: -4.48, y: 0.95, s: 1.0, rotY: -0.5, fb: [0.32, 0.3, 0.25] });
       place('fridge', { x: 5.95, z: -4.65, s: 1.9, collide: true, fb: [0.82, 1.75, 0.55] });
       place('wardrobe', { x: 6.1, z: -2.2, rotY: -Math.PI / 2, s: 2.55, collide: true, fb: [1.0, 2.17, 0.64] }); // pantry
-      place('diningTable', { x: 4.15, z: -2.5, s: 2.1, collide: true, fb: [1.76, 0.7, 0.95] });
+      place('diningTable', { x: 3.95, z: -2.5, s: 2.1, collide: true, fb: [1.76, 0.7, 0.95] });
       // chairs tucked in, and the whole set kept clear of the fridge route and
       // the entrance door (v6 sealed the fridge behind the dining set)
-      place('phDiningChair', { x: 3.8, z: -3.1, s: 1.0, collide: true, fb: [0.43, 0.97, 0.58] });
-      place('phDiningChair', { x: 4.6, z: -3.1, s: 1.0, collide: true, fb: [0.43, 0.97, 0.58] });
-      place('phDiningChair', { x: 3.6, z: -1.9, rotY: Math.PI, s: 1.0, collide: true, fb: [0.43, 0.97, 0.58] });
-      place('phDiningChair', { x: 4.4, z: -1.9, rotY: Math.PI, s: 1.0, collide: true, fb: [0.43, 0.97, 0.58] });
-      place('phVase', { x: 4.15, z: -2.5, y: 0.69, s: 1.0, fb: [0.2, 0.4, 0.2] }); // dining centerpiece
+      place('phDiningChair', { x: 3.6, z: -3.1, s: 1.0, collide: true, fb: [0.43, 0.97, 0.58] });
+      place('phDiningChair', { x: 4.4, z: -3.1, s: 1.0, collide: true, fb: [0.43, 0.97, 0.58] });
+      place('phDiningChair', { x: 3.4, z: -1.9, rotY: Math.PI, s: 1.0, collide: true, fb: [0.43, 0.97, 0.58] });
+      place('phDiningChair', { x: 4.2, z: -1.9, rotY: Math.PI, s: 1.0, collide: true, fb: [0.43, 0.97, 0.58] });
+      place('phVase', { x: 3.95, z: -2.5, y: 0.69, s: 1.0, fb: [0.2, 0.4, 0.2] }); // dining centerpiece
 
       /* ---------------- ENTRANCE ---------------- */
-      place('coatRack', { x: 6.02, z: -0.42, s: 2.2, collide: true, fb: [0.59, 1.69, 0.59] });
+      // (v9.1: the free-standing cartoon coat rack is gone — the wall hooks with coats are the coat rack)
       place('phSideTable', { x: 3.95, z: -0.4, fitH: 0.75, collide: true, fb: [0.75, 0.75, 0.6] });
       place('phVase', { x: 4.17, z: -0.42, y: 0.75, s: 0.85, fb: [0.17, 0.34, 0.17] }); // entrance vase
       // key bowl on the side table
@@ -1071,7 +1073,7 @@ export default function House3D(props: House3DProps) {
       }
 
       /* ---------------- BATHROOM ---------------- */
-      place('bathtub', { x: 4.3, z: 2.5, s: 1.45, collide: true, fb: [1.73, 0.61, 0.81] });
+      place('bathtub', { x: 4.25, z: 2.48, s: 1.3, collide: true, fb: [1.73, 0.61, 0.81] });
       place('bathroomSink', { x: 6.2, z: 3.6, rotY: -Math.PI / 2, s: 1.55, collide: true, fb: [0.45, 0.87, 0.53] });
       place('bathroomMirror', { x: 6.31, z: 3.6, y: 1.06, rotY: -Math.PI / 2, s: 1.9, fb: [0.1, 0.82, 0.57] });
       place('bathroomCabinet', { x: 6.3, z: 4.35, y: 1.12, rotY: -Math.PI / 2, s: 1.9, collide: false, fb: [0.25, 0.74, 0.44] });
@@ -1102,8 +1104,8 @@ export default function House3D(props: House3DProps) {
 
       /* Poly Haven pendants: living-room centre + over the dining table
          (lamp is 0.95 m tall, so y 1.75 puts its mount flush with the ceiling) */
-      place('phCeilingLamp', { x: -3.85, z: -2.1, y: 1.75, s: 1.0, fb: [0.43, 0.95, 0.43] });
-      place('phCeilingLamp', { x: 4.15, z: -2.5, y: 1.75, s: 1.0, fb: [0.43, 0.95, 0.43] });
+      place('phCeilingLamp', { x: -3.85, z: -2.1, y: 2.15, fitH: 0.55, fb: [0.43, 0.95, 0.43] });
+      place('phCeilingLamp', { x: 3.95, z: -2.5, y: 2.05, fitH: 0.65, fb: [0.43, 0.95, 0.43] });
 
       /* ---------------- doors ---------------- */
       const doorRigs: DoorRig[] = [];
@@ -1287,7 +1289,8 @@ export default function House3D(props: House3DProps) {
       // so the first frame shows the home's depth through the arch, not the
       // blank wall segment south of it (due-west yaw pi/2 grazed the arch edge).
       const player = { x: 5.2, z: 0.6, yaw: Math.atan2(-(3.4 - 5.2), -(0.0 - 0.6)), pitch: 0 };
-      if (resumeRef.current) { player.x = resumeRef.current.x; player.z = resumeRef.current.z; player.yaw = resumeRef.current.yaw; }
+      const resume = resumeRef.current ?? getHousePose();
+      if (resume) { player.x = resume.x; player.z = resume.z; player.yaw = resume.yaw; }
       resumeRef.current = player; // live reference: a remount resumes exactly here
       const vel = { x: 0, z: 0 };
       const keys = new Set<string>();
@@ -1325,7 +1328,9 @@ export default function House3D(props: House3DProps) {
       interactRef.current = doInteract;
 
       /* ---- collision ---- */
-      const PR = 0.32;
+      /* Body radius. v9.1: 0.32 -> 0.25. Doorways are 0.95 m wide, so 0.32 left only 15 cm of
+         slack per side and thumbs kept snagging on door frames and furniture corners. */
+      const PR = 0.25;
       const hitsAny = (x: number, z: number, list: AABB[]): boolean => {
         for (const b of list) {
           const cx = Math.max(b.x0, Math.min(x, b.x1));
@@ -1466,7 +1471,7 @@ export default function House3D(props: House3DProps) {
         skipLockEvents = 2;
         endDrag();
       };
-      const onBlur = () => { endDrag(); keys.clear(); };
+      const onBlur = () => { endDrag(); keys.clear(); joyVec.x = 0; joyVec.y = 0; };
       canvas.style.touchAction = 'none';
       canvas.addEventListener('pointerdown', onPointerDown);
       canvas.addEventListener('lostpointercapture', onPointerUp);
@@ -1513,6 +1518,7 @@ export default function House3D(props: House3DProps) {
         joyBase.addEventListener('pointermove', onJoyMove);
         joyBase.addEventListener('pointerup', onJoyUp);
         joyBase.addEventListener('pointercancel', onJoyUp);
+        joyBase.addEventListener('lostpointercapture', onJoyUp);
       }
 
       /* ---- resize / visibility ---- */
@@ -1533,7 +1539,7 @@ export default function House3D(props: House3DProps) {
         teleport(room: RoomId, keepPitch?: boolean): void;
         teleportToHotspot(room: RoomId, hotspot: string): void;
         interact(): void;
-        unreachable(): string[];
+        unreachable(testRadius?: number): string[];
         exportGLB(): Promise<string>;
         prompt(): string | null;
         pos(): { x: number; z: number; room: RoomId; yaw: number; pitch: number; eye: number; roll: number };
@@ -1578,10 +1584,12 @@ export default function House3D(props: House3DProps) {
         interact() { doInteract(); },
         /** Flood-fill the walkable floor from the spawn (doors open) and
             report every room centre / hotspot the player can NOT walk to. */
-        unreachable() {
+        unreachable(testRadius?: number) {
           const step = 0.1; const key = (i: number, j: number) => i * 1000 + j;
           const seen = new Set<number>();
-          const free = (x: number, z: number) => !hitsAny(x, z, colliders) && Math.abs(x) <= 6.3 && Math.abs(z) <= 4.8;
+          const R = testRadius ?? PR;
+          const hitsR = (x: number, z: number) => colliders.some((b) => { const dx = x - Math.max(b.x0, Math.min(x, b.x1)); const dz = z - Math.max(b.z0, Math.min(z, b.z1)); return dx * dx + dz * dz < R * R; });
+          const free = (x: number, z: number) => !hitsR(x, z) && Math.abs(x) <= 6.3 && Math.abs(z) <= 4.8;
           const q: [number, number][] = [[Math.round(5.2 / step), Math.round(0.6 / step)]];
           seen.add(key(q[0][0] + 500, q[0][1] + 500));
           while (q.length) {
@@ -1830,8 +1838,10 @@ export default function House3D(props: House3DProps) {
           joyBase.removeEventListener('pointermove', onJoyMove);
           joyBase.removeEventListener('pointerup', onJoyUp);
           joyBase.removeEventListener('pointercancel', onJoyUp);
+        joyBase.removeEventListener('lostpointercapture', onJoyUp);
         }
         if (document.pointerLockElement === canvas) document.exitPointerLock();
+        setHousePose(player);
         delete (window as unknown as { __escapeHouse?: HouseDebug }).__escapeHouse;
         if (interactRef.current === doInteract) interactRef.current = () => undefined;
       };
@@ -1884,7 +1894,7 @@ export default function House3D(props: House3DProps) {
             {props.inventory.length === 0
               ? <span className="house3d-inv-empty">התיק ריק — חפשו פריטים בבית</span>
               : props.inventory.map((it) => (
-                <span key={it.id} className="house3d-inv-chip">{it.emoji} {it.label}</span>
+                <button key={it.id} type="button" className="house3d-inv-chip" data-testid={`inv-${it.id}`} onClick={() => props.onInspectItem?.(it.id)}>{it.emoji} {it.label} <span aria-hidden="true">👁</span></button>
               ))}
           </div>
         ) : null}

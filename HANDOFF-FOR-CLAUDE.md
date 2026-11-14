@@ -72,3 +72,9 @@ Owner's reference is an Unreal walkthrough of a real Israeli home (GI-lit, night
 - Demo: `family-tree` is the full overlay board; photo colour is a true orange `#F28C28`. Timers: target-shooting / hobbies-runner 30 s -> 50 s rounds, par 35 -> 55.
 - House3D rebuilds itself after `webglcontextlost` (player position and progress kept). Favicon is an inline data URI.
 - **Tests**: `node tools/verify-v9.cjs <dev-url> <big-image.png>` (43 checks, needs the dev server) and `node tools/look-test.cjs <url>`.
+
+## v9.1 (2026-11-14) — owner's phone feedback (branch `v9.1`)
+- Movement snagging: body radius 0.32 -> 0.25; dining set and bathtub moved; `__escapeHouse.unreachable(0.38)` must stay `[]` (13 cm spare per side on every route). Coming back from a stage resumes at the same spot (`three/housePose.ts`) instead of the front door. Joystick resets on capture loss / blur.
+- Items are re-readable: picking one up opens its note; tapping it in the bag (3D HUD, 2D list, and at in-room puzzles) opens it again.
+- Decor that hung across doorways (living painting, entrance mirror/hooks/shelf) moved onto real wall; pendants raised above eye level; free-standing cartoon coat rack removed. Rebaked.
+- Tests: `node tools/verify-v91.cjs <url>`.
