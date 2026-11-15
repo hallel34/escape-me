@@ -20,15 +20,40 @@ function shuffle<T>(arr: T[]): T[] {
   return a;
 }
 
+/** One draggable-name chip. `key` is the chip's own identity, so two relatives may share a name. */
+interface Chip { key: string; name: string }
+
+const norm = (s: unknown): string => (typeof s === 'string' ? s.trim() : '');
+
+/**
+ * One chip per NAMED slot + one per decoy (V10-02). Names are compared after trim.
+ * A decoy that is blank, repeats another decoy, or equals a real name is not shown:
+ * a "decoy" that is also a correct answer would only be a second, identical chip.
+ * So the number of chips called X always equals the number of slots called X.
+ */
+function buildChips(content: FamilyTreeContent): Chip[] {
+  const real = content.slots.map((s, i) => ({ key: `s${i}`, name: norm(s.name) })).filter((c) => c.name !== '');
+  const seen = new Set(real.map((c) => c.name));
+  const decoys: Chip[] = [];
+  content.decoys.forEach((d, i) => {
+    const name = norm(d);
+    if (name === '' || seen.has(name)) return;
+    seen.add(name);
+    decoys.push({ key: `d${i}`, name });
+  });
+  return [...real, ...decoys];
+}
+
 export function Player({ content, celebrantName, api }: StagePlayerProps<FamilyTreeContent>) {
   const finishedRef = useRef(false);
   const finishTimerRef = useRef<number | null>(null);
   const shakeTimerRef = useRef<number | null>(null);
 
-  const [chips] = useState<string[]>(() => shuffle([...content.slots.map((s) => s.name), ...content.decoys]));
-  const [placed, setPlaced] = useState<Record<string, boolean>>({});
-  const [selected, setSelected] = useState<string | null>(null);
-  const [shakeId, setShakeId] = useState<string | null>(null);
+  const [chips] = useState<Chip[]>(() => shuffle(buildChips(content)));
+  /** slot INDEX -> key of the chip placed there (indexes, not ids: ids may repeat in hand-edited files). */
+  const [placed, setPlaced] = useState<Record<number, string>>({});
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [shakeIdx, setShakeIdx] = useState<number | null>(null);
   const [done, setDone] = useState(false);
 
   useEffect(() => () => {
@@ -36,8 +61,12 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<FamilyT
     if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
   }, []);
 
-  const placedNames = new Set(content.slots.filter((s) => placed[s.id]).map((s) => s.name));
-  const remainingChips = chips.filter((c) => !placedNames.has(c));
+  // V10-03: a slot without a name can never be filled, so it is never REQUIRED. Readiness blocks
+  // such a game from play/share; this only keeps the director's preview (a draft) from soft-locking.
+  const playable = content.slots.map((s, i) => (norm(s.name) !== '' ? i : -1)).filter((i) => i >= 0);
+  const usedKeys = new Set(Object.values(placed));
+  const remainingChips = chips.filter((c) => !usedKeys.has(c.key));
+  const selected = remainingChips.find((c) => c.key === selectedKey) ?? null;
   const gens = ([0, 1, 2] as const).filter((g) => content.slots.some((s) => s.gen === g));
 
   const finishOnce = () => {
@@ -46,30 +75,30 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<FamilyT
     api.finish();
   };
 
-  const onSlotTap = (slot: Slot) => {
-    if (done || placed[slot.id]) return;
-    if (!selected) {
-      setShakeId(slot.id);
-      if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
-      shakeTimerRef.current = window.setTimeout(() => setShakeId(null), 480);
-      return;
-    }
-    if (selected === slot.name) {
-      const next = { ...placed, [slot.id]: true };
+  const shake = (idx: number) => {
+    setShakeIdx(idx);
+    if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
+    shakeTimerRef.current = window.setTimeout(() => setShakeIdx(null), 480);
+  };
+
+  const onSlotTap = (idx: number) => {
+    const want = norm(content.slots[idx].name);
+    if (done || want === '' || placed[idx] !== undefined) return;
+    if (!selected) { shake(idx); return; }
+    if (selected.name === want) {
+      const next = { ...placed, [idx]: selected.key };
       setPlaced(next);
-      setSelected(null);
+      setSelectedKey(null);
       api.addPoints(10);
       api.feedback('good');
-      if (content.slots.every((s) => next[s.id])) {
+      if (playable.every((i) => next[i] !== undefined)) {
         setDone(true);
         finishTimerRef.current = window.setTimeout(finishOnce, 900);
       }
     } else {
       api.addPoints(-15);
       api.feedback('bad');
-      setShakeId(slot.id);
-      if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
-      shakeTimerRef.current = window.setTimeout(() => setShakeId(null), 480);
+      shake(idx);
     }
   };
 
@@ -88,18 +117,30 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<FamilyT
             {gi > 0 ? <div className="ft-connector" aria-hidden="true" /> : null}
             <div className="ft-gen-label">{GEN_LABELS[g]}</div>
             <div className="ft-row">
-              {content.slots.filter((s) => s.gen === g).map((slot) => {
-                const isPlaced = !!placed[slot.id];
+              {content.slots.map((slot, idx) => {
+                if (slot.gen !== g) return null;
+                const name = norm(slot.name);
+                if (name === '') {
+                  return (
+                    <div key={idx} className="ft-slot blank" data-testid={`ft-slot-${idx}`} data-state="blank">
+                      <span className="ft-role">{slot.role}</span>
+                      <span className="ft-who">חסר שם</span>
+                    </div>
+                  );
+                }
+                const isPlaced = placed[idx] !== undefined;
                 return (
                   <button
                     type="button"
-                    key={slot.id}
-                    className={`ft-slot${isPlaced ? ' locked pop-in' : ' empty'}${!isPlaced && selected ? ' armed' : ''}${shakeId === slot.id ? ' shake' : ''}`}
-                    onClick={() => onSlotTap(slot)}
+                    key={idx}
+                    data-testid={`ft-slot-${idx}`}
+                    data-state={isPlaced ? 'placed' : 'empty'}
+                    className={`ft-slot${isPlaced ? ' locked pop-in' : ' empty'}${!isPlaced && selected ? ' armed' : ''}${shakeIdx === idx ? ' shake' : ''}`}
+                    onClick={() => onSlotTap(idx)}
                   >
                     {isPlaced ? <span className="ft-check">✓</span> : null}
                     <span className="ft-role">{slot.role}</span>
-                    {isPlaced ? <span className="ft-name">{slot.name}</span> : <span className="ft-who">מי כאן? 🤔</span>}
+                    {isPlaced ? <span className="ft-name">{name}</span> : <span className="ft-who">מי כאן? 🤔</span>}
                   </button>
                 );
               })}
@@ -109,26 +150,33 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<FamilyT
       </div>
 
       {done ? (
-        <div className="ft-success pop-in">🎉 העץ הושלם! כל המשפחה במקום!</div>
+        <div className="ft-success pop-in" data-testid="ft-success">🎉 העץ הושלם! כל המשפחה במקום!</div>
+      ) : playable.length === 0 ? (
+        <div className="ft-stuck" data-testid="ft-nothing-to-place">
+          <p>אין בעץ הזה בני משפחה עם שם, אז אין מה לשבץ.</p>
+          <button type="button" className="btn btn-green" onClick={finishOnce}>המשך ←</button>
+        </div>
       ) : (
         <>
           <p className="ft-prompt">
-            {selected ? <>בידך: <span className="gold-text" style={{ fontSize: 18 }}>{selected}</span> — הקישו על המקום שלו בעץ 👆</> : 'בחרו שם מהרשימה ואז הקישו על מקומו בעץ:'}
+            {selected ? <>בידך: <span className="gold-text" style={{ fontSize: 18 }}>{selected.name}</span> — הקישו על המקום שלו בעץ 👆</> : 'בחרו שם מהרשימה ואז הקישו על מקומו בעץ:'}
           </p>
           <div className="ft-chips">
-            {remainingChips.map((name) => (
+            {remainingChips.map((chip) => (
               <button
                 type="button"
-                key={name}
-                className={`ft-chip${selected === name ? ' sel' : ''}`}
-                onClick={() => setSelected(selected === name ? null : name)}
+                key={chip.key}
+                data-chip={chip.key}
+                aria-pressed={selected?.key === chip.key}
+                className={`ft-chip${selected?.key === chip.key ? ' sel' : ''}`}
+                onClick={() => setSelectedKey(selected?.key === chip.key ? null : chip.key)}
               >
-                {name}
+                {chip.name}
               </button>
             ))}
           </div>
           <p className="muted" style={{ textAlign: 'center', marginTop: 10, marginBottom: 0 }}>
-            הושלמו {Object.keys(placed).length} מתוך {content.slots.length} מקומות · ⚠️ יש גם שמות מסיחים שלא שייכים לעץ!
+            הושלמו {Object.keys(placed).length} מתוך {playable.length} מקומות · ⚠️ יש גם שמות מסיחים שלא שייכים לעץ!
           </p>
         </>
       )}
@@ -137,32 +185,42 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<FamilyT
 }
 
 export function Editor({ content, onChange }: StageEditorProps<FamilyTreeContent>) {
-  const updateSlot = (id: string, patch: Partial<Slot>) => {
-    onChange({ ...content, slots: content.slots.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
+  // by INDEX, not by id: a hand-edited file may repeat an id, and then one edit must not hit two rows
+  const updateSlot = (idx: number, patch: Partial<Slot>) => {
+    onChange({ ...content, slots: content.slots.map((s, i) => (i === idx ? { ...s, ...patch } : s)) });
   };
-  const removeSlot = (id: string) => {
-    onChange({ ...content, slots: content.slots.filter((s) => s.id !== id) });
+  const removeSlot = (idx: number) => {
+    onChange({ ...content, slots: content.slots.filter((_, i) => i !== idx) });
   };
   const addSlot = () => {
-    onChange({ ...content, slots: [...content.slots, { id: `slot${Date.now()}`, role: '', name: '', gen: 1 as const }] });
+    const ids = new Set(content.slots.map((s) => s.id));
+    const stamp = `slot${Date.now()}`;
+    let id = stamp;
+    for (let n = 2; ids.has(id); n++) id = `${stamp}-${n}`;
+    onChange({ ...content, slots: [...content.slots, { id, role: '', name: '', gen: 1 as const }] });
   };
+  const realNames = new Set(content.slots.map((s) => norm(s.name)).filter((n) => n !== ''));
+  const clashingDecoys = [...new Set(content.decoys.map(norm).filter((d) => d !== '' && realNames.has(d)))];
 
   return (
     <div>
       <p className="section-title" style={{ fontSize: 16 }}>🌳 מקומות בעץ המשפחה</p>
       {content.slots.map((slot, i) => (
-        <div className="ft-editor-slot" key={slot.id}>
+        <div className="ft-editor-slot" key={i}>
           <div className="ft-editor-slot-head">
             <span>מקום {i + 1}</span>
-            <button type="button" className="icon-btn" aria-label="הסרת מקום" onClick={() => removeSlot(slot.id)}>✕</button>
+            <button type="button" className="icon-btn" aria-label={`הסרת מקום ${i + 1}`} onClick={() => removeSlot(i)}>✕</button>
           </div>
           <div className="field-row">
-            <TextField label="תפקיד (למשל: סבא מצד אבא)" value={slot.role} onChange={(v) => updateSlot(slot.id, { role: v })} />
-            <TextField label="שם נכון" value={slot.name} onChange={(v) => updateSlot(slot.id, { name: v })} />
+            <TextField label="תפקיד (למשל: סבא מצד אבא)" value={slot.role} onChange={(v) => updateSlot(i, { role: v })} />
+            <TextField label="שם נכון" value={slot.name} onChange={(v) => updateSlot(i, { name: v })} />
           </div>
+          {norm(slot.name) === '' ? (
+            <p className="ft-editor-note" data-testid={`ft-missing-name-${i}`}>חסר שם — בלי שם אי אפשר לשחק או לשתף (הטיוטה נשמרת). כתבו שם או הסירו את המקום.</p>
+          ) : null}
           <div className="field">
             <label>דור</label>
-            <select aria-label={`דור של ${slot.role || slot.name || 'בן משפחה'}`} value={slot.gen} onChange={(e) => updateSlot(slot.id, { gen: Number(e.target.value) as 0 | 1 | 2 })}>
+            <select aria-label={`דור של ${slot.role || slot.name || 'בן משפחה'}`} value={slot.gen} onChange={(e) => updateSlot(i, { gen: Number(e.target.value) as 0 | 1 | 2 })}>
               <option value={0}>0 · סבים</option>
               <option value={1}>1 · הורים</option>
               <option value={2}>2 · ילדים</option>
@@ -173,6 +231,11 @@ export function Editor({ content, onChange }: StageEditorProps<FamilyTreeContent
       <button type="button" className="btn btn-green" onClick={addSlot}>+ הוסף מקום בעץ</button>
       <div style={{ height: 12 }} />
       <StringListField label="שמות מסיחים (לא שייכים למשפחה)" values={content.decoys} onChange={(v) => onChange({ ...content, decoys: v })} placeholder="שם מסיח…" />
+      {clashingDecoys.length > 0 ? (
+        <p className="ft-editor-note" data-testid="ft-decoy-clash">
+          שימו לב: {clashingDecoys.map((d) => `"${d}"`).join(', ')} — זה גם שם של בן משפחה בעץ, ולכן הוא לא יוצג כשם מסיח. בחרו שם מסיח אחר.
+        </p>
+      ) : null}
     </div>
   );
 }

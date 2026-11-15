@@ -67,7 +67,26 @@ const CONTENT_CHECKS: Record<StageType, Check> = {
     const ok = Array.isArray(slots) && slots.every((s) => s && typeof s === 'object'
       && isStr((s as Rec).id) && isStr((s as Rec).role) && isStr((s as Rec).name) && [0, 1, 2].includes((s as Rec).gen as number));
     if (!ok) err('slots', 'רשימת בני המשפחה חסרה או פגומה.');
-    else if ((slots as Rec[]).filter((s) => filled(s.name)).length < 2) err('slots', 'צריך לפחות 2 בני משפחה עם שם.');
+    else {
+      const list = slots as { id: string; role: string; name: string }[];
+      if (list.filter((s) => filled(s.name)).length < 2) err('slots', 'צריך לפחות 2 בני משפחה עם שם.');
+      // V10-03: EVERY place needs a name — a nameless place can never be filled, so the stage could not be finished.
+      list.forEach((s, i) => {
+        if (filled(s.name)) return;
+        err('slots', filled(s.role)
+          ? `בעץ המשפחה חסר שם ל"${s.role.trim()}" (מקום ${i + 1}) — כתבו שם או הסירו את המקום.`
+          : `בעץ המשפחה חסר שם למקום ${i + 1} (גם התפקיד ריק) — כתבו שם או הסירו את המקום.`);
+      });
+      // Ids come from the editor (`slot<timestamp>`); a repeat can only arrive from a hand-edited / merged file.
+      const firstAt = new Map<string, number>();
+      list.forEach((s, i) => {
+        const first = firstAt.get(s.id);
+        if (first === undefined) { firstAt.set(s.id, i); return; }
+        err('slots', `בעץ המשפחה מקום ${first + 1} ומקום ${i + 1} נושאים אותו מזהה פנימי ("${s.id}") — הסירו אחד מהם והוסיפו אותו מחדש.`);
+      });
+      // Two relatives with the SAME name are allowed (V10-02): the game gives each its own chip.
+      // A decoy equal to a real name is allowed too: the game simply does not show it as a decoy.
+    }
     if (!strList(c.decoys)) err('decoys', 'רשימת השמות המטעים פגומה.');
   },
   'events-calendar': (c, err) => {

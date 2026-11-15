@@ -175,3 +175,76 @@ describe('13. sessions are per game', () => {
     expect(store.loadLastGood()?.stageOrder).toHaveLength(5);
   });
 });
+
+describe('family tree: names, ids, decoys (V10-02, V10-03)', () => {
+  type Slot = { id: string; role: string; name: string; gen: 0 | 1 | 2 };
+  const FT = 'contents.family-tree.slots';
+  const withTree = (slots: Slot[], decoys: string[] = ['דודה חנה']): GameConfig => {
+    const g = demo(); g.contents['family-tree'].slots = slots; g.contents['family-tree'].decoys = decoys; return g;
+  };
+  const treeErrors = (g: GameConfig) => checkReadiness(g).errors.filter((e) => e.path.startsWith('contents.family-tree'));
+  const dad: Slot = { id: 'dad', role: 'אבא', name: 'דוד', gen: 1 };
+  const mom: Slot = { id: 'mom', role: 'אמא', name: 'מיכל', gen: 1 };
+
+  it('the demo family tree stays valid', () => {
+    expect(DEMO_CONFIG.stageOrder).toContain('family-tree');
+    expect(DEMO_CONFIG.world?.placements['family-tree']?.mode).toBe('overlay');
+    expect(treeErrors(demo())).toEqual([]);
+    expect(contentIssues('family-tree', DEMO_CONFIG.contents['family-tree'])).toEqual([]);
+    expect(store.parseImported(JSON.stringify(demo()))).not.toBeNull();
+  });
+
+  it.each([
+    ['an empty name', ''],
+    ['a whitespace-only name', '  \t '],
+  ])('V10-03: two full slots + one with %s are blocked for play, share and import', (_label, name) => {
+    const g = withTree([dad, mom, { id: 'bro', role: 'אח קטן', name, gen: 2 }]);
+    const errs = treeErrors(g);
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toMatchObject({ path: FT, step: 3, stage: 'family-tree' });
+    expect(errs[0].message).toContain('אח קטן'); // tells the creator WHICH role has no name
+    expect(errs[0].message).toContain('חסר שם');
+    expect(store.parseImported(JSON.stringify(g))).toBeNull();
+    expect(store.normalizeConfig(g)).toBeNull();
+    const detailed = store.parseImportedDetailed(JSON.stringify(g));
+    expect(detailed.ok === false && detailed.issues.some((i) => i.path === FT)).toBe(true);
+  });
+
+  it('V10-03: a nameless slot without a role is reported by its position', () => {
+    const errs = treeErrors(withTree([dad, mom, { id: 'x', role: ' ', name: '', gen: 2 }]));
+    expect(errs).toHaveLength(1);
+    expect(errs[0].message).toContain('מקום 3');
+  });
+
+  it('V10-03: every nameless slot is reported, and the draft still keeps them untouched', () => {
+    const g = withTree([dad, { id: 'mom', role: 'אמא', name: '', gen: 1 }, { id: 'bro', role: 'אח קטן', name: '   ', gen: 2 }]);
+    const msgs = treeErrors(g).map((e) => e.message).join('\n');
+    expect(msgs).toContain('אמא'); expect(msgs).toContain('אח קטן');
+    expect(store.saveDraft(g, 3)).toEqual({ ok: true });
+    const back = store.loadDraft().draft as GameConfig;
+    expect(back.contents['family-tree'].slots).toEqual(g.contents['family-tree'].slots); // not deleted, not auto-filled
+  });
+
+  it('V10-02: two relatives with the same name are a valid, shareable game', () => {
+    const g = withTree([dad, mom, { id: 'gf', role: 'סבא', name: 'דוד', gen: 0 }, { id: 'gf2', role: 'סבא רבא', name: ' דוד ', gen: 0 }]);
+    expect(treeErrors(g)).toEqual([]);
+    const back = store.parseImported(JSON.stringify(g));
+    expect(back?.contents['family-tree'].slots.map((s) => s.name)).toEqual(['דוד', 'מיכל', 'דוד', ' דוד ']); // nobody renamed or dropped
+    expect(store.decodeConfig(store.encodeConfig(back as GameConfig))?.contents['family-tree'].slots).toHaveLength(4);
+  });
+
+  it('duplicate slot ids are blocked with a message naming both places', () => {
+    const g = withTree([dad, mom, { id: 'dad', role: 'סבא', name: 'אברהם', gen: 0 }]);
+    const errs = treeErrors(g);
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toMatchObject({ path: FT, step: 3, stage: 'family-tree' });
+    expect(errs[0].message).toContain('מקום 1'); expect(errs[0].message).toContain('מקום 3');
+    expect(store.parseImported(JSON.stringify(g))).toBeNull();
+  });
+
+  it('a decoy equal to a real name does not block (the game does not show it as a decoy)', () => {
+    const g = withTree([dad, mom], ['דוד', ' מיכל ', 'השכן אבי']);
+    expect(treeErrors(g)).toEqual([]);
+    expect(store.parseImported(JSON.stringify(g))?.contents['family-tree'].decoys).toEqual(['דוד', ' מיכל ', 'השכן אבי']);
+  });
+});

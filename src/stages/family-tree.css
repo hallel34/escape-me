@@ -102,6 +102,13 @@
   cursor: default;
   box-shadow: 0 4px 10px rgba(91,140,90,.3);
 }
+/* a slot the creator left without a name: shown, never required (drafts / preview only) */
+.ft-slot.blank {
+  border: 2.5px dotted rgba(139,94,52,.35);
+  background: rgba(255,255,255,.35);
+  color: var(--ink-soft);
+  opacity: .8;
+}
 .ft-role { font-size: 11.5px; font-weight: 700; color: var(--ink-soft); line-height: 1.25; }
 .ft-slot.locked .ft-role { color: var(--green-dark); }
 .ft-name { font-size: 15px; font-weight: 800; line-height: 1.2; }
@@ -180,5 +187,17 @@
   justify-content: space-between;
   align-items: center;
   margin-bottom: 8px;
+  font-weight: 800;
+}
+.ft-editor-note {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #9B2C1F;
+  line-height: 1.4;
+}
+.ft-stuck {
+  margin-top: 14px;
+  text-align: center;
   font-weight: 800;
 }
