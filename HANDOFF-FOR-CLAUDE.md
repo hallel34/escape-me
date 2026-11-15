@@ -113,3 +113,53 @@ One readiness function for everything: `checkReadiness(config) -> { errors, warn
 **Not done from the brief**: mini-game internal state is not preserved when leaving (the stage restarts from a checkpoint, keeping penalties / hints / time); no practice mode; share stays a self-contained link (a short-link service or cloud storage is a product decision).
 
 **Pilot script (5 new creators, no coaching)**: (1) build a room for a real person from the quick path — time to a playable room; (2) personalise two puzzles — where they stall; (3) hand the link to a player on a phone — time to first success, stuck points, finished without help?; (4) enjoyment 1–5 with the reason. Suggested (unverified) targets: 4/5 creators playable in 5 min; 80% of players finish unaided; median enjoyment 4.
+
+---
+
+## v10.1 — fixes after the independent QA of v10 (branch `v10.1-fixes`, 2026-11-15)
+
+Scope: only the three findings of the independent report (V10-01/02/03), one real bug found while
+automating the 3D walk, and tests. No new features.
+
+| Finding | Cause | Fix | Files |
+|---|---|---|---|
+| V10-01 hints / −15 / time lost on a direct refresh inside a puzzle | The open stage's snapshot was put in React state on `pagehide`; the save effect never ran before unload, so `carry` stayed `{}` | `flushSession()` writes the session synchronously from refs; `persistNow()` is called on hint, penalty, stage enter, back-to-house, exit, every 5 s, `pagehide` and tab hidden. Storage failure changes the on-screen wording (no "saved" claim) | `src/components/Player.tsx`, `src/App.tsx` |
+| V10-02 two relatives with the same name → unsolvable tree | Chips were identified by name text, so placing one "דוד" removed both | Chips have their own identity (`s<i>` / `d<i>`); same names are supported and either chip fits either same-name place. Duplicate slot ids block readiness | `src/stages/FamilyTree.tsx`, `family-tree.css`, `src/validation.ts` |
+| V10-03 a place with an empty name was accepted | Readiness only required "at least two names" | Every place needs a non-blank name (trim); draft still saves; play/share blocked with a message that names the place and jumps to step 3. Nothing is deleted automatically | `src/validation.ts`, `src/stages/FamilyTree.tsx` |
+| New: presses ignored while another finger is on the screen (3D) | Phone browsers send no `click` for a tap made while a second finger is down (thumb on the joystick) | `src/lib/tap.ts` `tapProps()` — press = finger down+up on the control; the follow-up click is swallowed. Used by the 3D action button and the note's close button | `src/lib/tap.ts`, `src/three/House3D.tsx`, `src/components/Player.tsx` |
+| Wording | "עוד 1 שלבים", safe label printed twice in the 2D list | "עוד שלב אחד"; label once | `Player.tsx`, `HouseList2D.tsx` |
+
+Behaviour notes: a penalty can no longer be cancelled by a later bonus in the same stage; merely
+opening a stage makes the game resumable ("הושלמו 0 מתוך 5"). A mini-game's internal arrangement
+still restarts when the stage is left — the screen says so; hints, penalties and time are kept.
+
+### Tests (all run on 2026-11-15, Node 22.23.4, Vite dev server, results as observed)
+| Command | Result |
+|---|---|
+| `npm run build` | OK. Warning kept: `canvasTextures` chunk 617 kB (> 500 kB). Not hidden, limit not raised |
+| `npm run lint` | 0 errors, 0 warnings |
+| `npm test` | 40 / 40 |
+| `npm run test:e2e` | 58 PASS |
+| `node tests/session-refresh.e2e.cjs <url>` | 35 PASS (6 scenarios incl. blocked storage, tab hidden) |
+| `node tests/family-tree.e2e.cjs <url>` | all PASS |
+| `node tests/demo2d.e2e.cjs <url>` — the REAL mixed demo on the 2D route to the open safe | 51 PASS (mouse input) |
+| `node tests/nav3d.e2e.cjs <url>` — 3D, real touch events, no teleport/interact hooks | 7 / 7 legs by normal walking, 41.9 m, no stuck events |
+| `node tests/independent/independent-regression.cjs <url>` (as received) | the two refresh assertions PASS; duplicate-names FAIL and empty-name crashes — see below |
+| `node tests/independent/independent-regression.v10.1.cjs <url>` | 5 / 5 PASS |
+| `node tools/verify-v9.cjs <url> <big image>` / `tools/verify-v91.cjs <url>` | 45 PASS / all PASS |
+
+The received script cannot go fully green against any fixed build: for duplicate names it places
+one of the two chips and then expects no empty place; for the empty name the game is now refused,
+so there is no play button and its `start()` times out. The `.v10.1` copy keeps the scenarios and
+pass conditions, places both chips, and checks a refused game on its refusal screen.
+
+### Not tested / open
+- Physical Android / iPhone, screen reader: NOT done. No FPS conclusion from software GL (3 fps here).
+- The two-finger press fix was reproduced and verified with emulated touch only.
+- demo2d uses mouse input; camera path of the photo puzzle, wrong answers inside overlay games not covered.
+- 3D walk opens each stage and returns; it does not solve the overlay mini-games in 3D, and the safe is only checked locked.
+- Flashlight in 2D: objects can be tapped without lighting them first (observation, unchanged).
+- Bookshelf code lock is titled "ערכים שחשובים לי" in the demo (observation, unchanged).
+- Node: `engines` now says `^22.12.0 || ^24 || >=26` (Vitest 5 needs it). Node 20 users would need Vitest pinned to ^4 — owner's call.
+- Realism gap vs the Unreal reference video remains (low-poly kitchen/beds/doors, furniture not light-baked).
+- Passing tests do not show the game is fun; that needs people playing it.
