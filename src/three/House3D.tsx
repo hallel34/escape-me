@@ -1417,6 +1417,7 @@ export default function House3D(props: House3DProps) {
            the middle of a drag, which is what used to pin the view upwards. */
       const PITCH_MAX = THREE.MathUtils.degToRad(60);
       const LOOK_SENS = 0.0048;         // rad per CSS px, identical for every input type
+      const TILT_FACTOR = 0.55;         // looking up/down is calmer than turning, so a drag does not fly to the ceiling
       const MAX_STEP = 90;              // px per event; anything larger is a glitch, not a hand
       let locked = false;
       let skipLockEvents = 0;
@@ -1434,7 +1435,7 @@ export default function House3D(props: House3DProps) {
         player.yaw -= dx * LOOK_SENS;
         if (player.yaw > Math.PI) player.yaw -= Math.PI * 2;
         else if (player.yaw < -Math.PI) player.yaw += Math.PI * 2;
-        player.pitch = THREE.MathUtils.clamp(player.pitch - dy * LOOK_SENS, -PITCH_MAX, PITCH_MAX);
+        player.pitch = THREE.MathUtils.clamp(player.pitch - dy * LOOK_SENS * TILT_FACTOR, -PITCH_MAX, PITCH_MAX);
       };
       const endDrag = () => { dragging = false; lookId = null; };
       const onPointerDown = (e: PointerEvent) => {
