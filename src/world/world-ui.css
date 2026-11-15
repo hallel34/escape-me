@@ -106,12 +106,6 @@
 .world-toast { position: fixed; left: 0; right: 0; margin-inline: auto; bottom: 150px; z-index: 60; width: min(92vw, 440px); }
 
 /* ---------- v9: hotspot occupancy, validation problems, banners ---------- */
-.spot-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }
-.spot-chip { font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px; border: 1.5px solid rgba(139,94,52,.35); background: #fff; color: var(--ink-soft); }
-.spot-chip.free { border-style: dashed; }
-.spot-chip.taken { background: rgba(228,87,46,.12); border-color: var(--coral); color: var(--coral-dark); text-decoration: line-through; }
-.spot-chip.mine { background: var(--teal); border-color: var(--teal-dark); color: #fff; }
-.spot-chip.clash { background: var(--coral); border-color: var(--coral-dark); color: #fff; }
 .spot-conflict { color: var(--coral-dark); font-weight: 800; margin: 0 0 8px; }
 .problem-box { background: #fff1ec; border: 2px solid var(--coral); border-radius: 14px; padding: 12px 14px; color: #7a2410; }
 .problem-box ul { margin: 6px 0 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
@@ -123,11 +117,6 @@
 .app-banner .icon-btn { background: rgba(0,0,0,.08); }
 
 /* ---------- v10: accordion, readiness, field errors ---------- */
-.acc { border-top: 2px dashed rgba(139,94,52,.35); padding-top: 8px; }
-.card.acc { border-top: 1px solid rgba(217,164,65,.45); padding-top: 12px; }
-.acc-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; background: none; border: none; cursor: pointer; font: inherit; font-weight: 800; font-size: 17px; color: var(--ink); text-align: right; padding: 4px 0; flex-wrap: wrap; }
-.acc-sub { font-size: 13px; font-weight: 600; color: var(--ink-soft); }
-.acc-body { padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
 .acc-issues { margin: 0 0 8px; padding-inline-start: 20px; color: var(--coral-dark); font-weight: 700; }
 .advanced { margin-top: 10px; border: 1.5px dashed rgba(139,94,52,.4); border-radius: 12px; padding: 8px 10px; }
 .advanced summary { cursor: pointer; font-weight: 700; color: var(--ink-soft); }
@@ -138,5 +127,4 @@
 .ok-box { background: #edf7ec; border: 2px solid var(--green); border-radius: 14px; padding: 10px 14px; color: #24481f; font-weight: 700; }
 .warn-box { background: #fff6dc; border: 2px solid var(--mustard); border-radius: 14px; padding: 10px 14px; color: #5a3d00; margin-top: 8px; }
 .warn-box ul { margin: 6px 0 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
-.quick-path { background: rgba(242,160,7,.14); border: 2px dashed var(--mustard); border-radius: 14px; padding: 12px 14px; margin-top: 8px; }
 .readiness { display: flex; flex-direction: column; }
