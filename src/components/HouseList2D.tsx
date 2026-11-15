@@ -110,7 +110,7 @@ export default function HouseList2D({
                 <span className="house2d-item-emoji">{finalLockedReason ? '🔒' : '🎁'}</span>
                 <span style={{ flex: 1, textAlign: 'right' }}>
                   <strong>{ft.label}</strong>
-                  <div className="muted">{finalLockedReason ?? 'הכול מוכן — פתחו את היעד!'}</div>
+                  <div className="muted">{finalLockedReason ? finalLockedReason.replace(`🔒 ${ft.label} `, '') : 'הכול מוכן — פתחו את היעד!'}</div>
                 </span>
               </button>,
             );

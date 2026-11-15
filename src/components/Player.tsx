@@ -12,6 +12,7 @@ import { deepFill } from '../validation';
 import { hotspotDef, roomLabel } from '../world/catalog';
 import { buzz, exitFullscreen, feedbackBuzz, needsOrientationPermission, probeCamera, releaseWakeLock, requestOrientationPermission, requestWakeLock, tryFullscreen } from '../lib/device';
 import { isWebGLAvailable } from '../lib/webgl';
+import { tapProps } from '../lib/tap';
 import { resetHousePose } from '../three/housePose';
 import '../world/world-ui.css';
 
@@ -58,6 +59,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
   /* v9.1: every item keeps its note (e.g. the code on the fridge note) and can be re-read from the bag */
   const [itemNotes, setItemNotes] = useState<Record<string, string>>(() => (saved && !saved.finished ? saved.itemNotes : {}));
   const [inspect, setInspect] = useState<string | null>(null);
+  const closeNoteTap = useMemo(() => tapProps(() => setInspect(null)), []);
 
   const pointsRef = useRef(0);
   const elapsedRef = useRef(0);
@@ -106,7 +108,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     const missing: string[] = [];
     if (ft.requiresAllStages && !allStagesDone) {
       const left = config.stageOrder.length - doneTypes.size;
-      missing.push(`עוד ${left} שלבים בבית`);
+      missing.push(left === 1 ? 'עוד שלב אחד בבית' : `עוד ${left} שלבים בבית`);
     }
     if (ft.requiresItem && !inventory.includes(ft.requiresItem)) {
       const item = world.items[ft.requiresItem];
@@ -332,7 +334,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
         <div className="item-note-emoji">{inspectItem?.emoji ?? '📦'}</div>
         <div className="item-note-title">{inspectItem?.label ?? inspect}</div>
         <p className="item-note-text">{itemNotes[inspect] ?? 'הפריט נמצא בתיק שלכם.'}</p>
-        <button type="button" className="btn btn-teal btn-big" data-testid="item-note-close" onClick={() => setInspect(null)}>הבנתי — חזרה למשחק</button>
+        <button type="button" className="btn btn-teal btn-big" data-testid="item-note-close" {...closeNoteTap}>הבנתי — חזרה למשחק</button>
         <p className="muted" style={{ margin: '8px 0 0' }}>אפשר לקרוא שוב בכל רגע: לחצו על הפריט בתיק 🎒</p>
       </div>
     </div>

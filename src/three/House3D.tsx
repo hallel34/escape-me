@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -10,6 +10,7 @@ import {
 } from './canvasTextures';
 import { buildHouseDecor } from './houseDecor';
 import { getHousePose, setHousePose } from './housePose';
+import { tapProps } from '../lib/tap';
 import './house3d.css';
 
 import kitchenTileUrl from '../assets/tex-kitchen-tile.jpg';
@@ -331,6 +332,7 @@ export default function House3D(props: House3DProps) {
   const roomNameRef = useRef<HTMLSpanElement | null>(null);
   const toastRef = useRef<HTMLDivElement | null>(null);
   const joyBaseRef = useRef<HTMLDivElement | null>(null);
+  const interactTap = useMemo(() => tapProps(() => interactRef.current()), []);
   const joyKnobRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(true);
   /* v9: WebGL context-loss recovery — `gen` remounts the whole scene, the player keeps position and progress */
@@ -1911,7 +1913,7 @@ export default function House3D(props: House3DProps) {
           className="house3d-interact"
           data-testid="house-interact"
           ref={interactBtnRef}
-          onClick={() => interactRef.current()}
+          {...interactTap}
         >
           🖐️ פעולה
         </button>
