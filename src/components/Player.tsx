@@ -38,9 +38,10 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
   const [finished, setFinished] = useState(false);
   const carryRef = useRef<Partial<Record<StageType, StageCarry>>>(saved && !saved.finished ? { ...saved.carry } : {});
   const playSecondsRef = useRef<number>(saved && !saved.finished ? saved.playSeconds : 0);
-  const [carryTick, setCarryTick] = useState(0);
   const [playTick, setPlayTick] = useState(0);
   const saveWarned = useRef(false);
+  /** true while the browser refuses to store the session — the UI must not promise "saved" then */
+  const [saveFailed, setSaveFailed] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [hintsUsed, setHintsUsed] = useState(0);
   const [shownHint, setShownHint] = useState<string | null>(null);
@@ -65,6 +66,19 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
   const finishedRef = useRef(false);
   const stageIdxRef = useRef(0);
   const noticeTimer = useRef<number>(0);
+  /* V10-01: the session is written SYNCHRONOUSLY from refs (hint, mistake, entering / leaving a stage,
+     pagehide, tab hidden, every 5 s) — a write that waits for the next React render is lost on refresh. */
+  /** the stage that is open right now (null in the house / menus) */
+  const activeStageRef = useRef<StageType | null>(null);
+  /** sum of the NEGATIVE points of the open stage — the only points a carry keeps (a bonus is never banked) */
+  const penaltyRef = useRef(0);
+  const startedRef = useRef(false);
+  const resultsRef = useRef(results);
+  const inventoryRef = useRef(inventory);
+  const takenPickupsRef = useRef(takenPickups);
+  const itemNotesRef = useRef(itemNotes);
+  const prefer2DRef = useRef(prefer2D);
+  const gameFinishedRef = useRef(finished);
 
   const webglOk = useMemo(() => isWebGLAvailable(), []);
   const world = useMemo(
@@ -102,14 +116,43 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     return `🔒 ${ft.label} נעול — חסר: ${missing.join(' · ')}`;
   }, [world, allStagesDone, doneTypes, inventory, config.stageOrder.length]);
 
-  useEffect(() => { elapsedRef.current = elapsed; }, [elapsed]);
+  /** Write the session to storage NOW, from refs only (safe inside pagehide / timers / event handlers). */
+  const flushSession = useCallback(() => {
+    if (!startedRef.current) return; // before "start / continue" the stored session stays untouched
+    const r = saveSession({
+      v: 1, gameId: gid, results: resultsRef.current, inventory: inventoryRef.current, takenPickups: takenPickupsRef.current,
+      itemNotes: itemNotesRef.current, carry: carryRef.current, playSeconds: playSecondsRef.current,
+      finished: gameFinishedRef.current, prefer2D: prefer2DRef.current, updatedAt: Date.now(),
+    });
+    setSaveFailed(!r.ok);
+    if (!r.ok && !saveWarned.current) { saveWarned.current = true; setNotice(`💾 ${SAVE_ERROR_TEXT[r.reason]}`); }
+  }, [gid]);
+
+  /* penalties, hints and time of an UNFINISHED stage survive leaving it (QA-08) and a refresh (V10-01) */
+  const snapshotStage = useCallback(() => {
+    const t = activeStageRef.current;
+    if (!t || finishedRef.current) return;
+    const prev = carryRef.current[t];
+    carryRef.current = {
+      ...carryRef.current,
+      [t]: { points: Math.min(0, penaltyRef.current), hintsUsed: hintsRef.current, seconds: elapsedRef.current, attempts: prev?.attempts ?? 1 },
+    };
+  }, []);
+
+  /** snapshot the open stage (if any) and store the session, synchronously */
+  const persistNow = useCallback(() => { snapshotStage(); flushSession(); }, [snapshotStage, flushSession]);
 
   useEffect(() => {
     if (phase !== 'playing' && phase !== 'inroom') return;
     // puzzle time does not run while the tab is in the background
-    const id = window.setInterval(() => { if (document.visibilityState === 'visible') setElapsed((e) => e + 1); }, 1000);
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      elapsedRef.current += 1;
+      setElapsed(elapsedRef.current);
+      if (elapsedRef.current % 5 === 0) persistNow(); // elapsed time survives a refresh too
+    }, 1000);
     return () => window.clearInterval(id);
-  }, [phase, stageIdx, runId]);
+  }, [phase, stageIdx, runId, persistNow]);
 
   /* total play time (wandering + puzzles), only while the game is on screen */
   useEffect(() => {
@@ -122,37 +165,24 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     return () => window.clearInterval(id);
   }, [phase]);
 
-  /* penalties, hints and time of an UNFINISHED stage survive leaving it (QA-08) */
-  const stashCarry = useCallback(() => {
-    if (finishedRef.current) return;
-    const t = config.stageOrder[stageIdxRef.current];
-    const prev = carryRef.current[t];
-    carryRef.current = {
-      ...carryRef.current,
-      [t]: { points: Math.min(0, pointsRef.current), hintsUsed: hintsRef.current, seconds: elapsedRef.current, attempts: prev?.attempts ?? 1 },
-    };
-    setCarryTick((n) => n + 1);
-  }, [config.stageOrder]);
-
+  /* refresh / closing the tab / switching apps: flush directly — no React render will follow */
   useEffect(() => {
-    if (phase !== 'playing' && phase !== 'inroom') return;
-    const onHide = () => { if (document.visibilityState === 'hidden') stashCarry(); };
-    document.addEventListener('visibilitychange', onHide);
-    window.addEventListener('pagehide', stashCarry);
-    return () => { document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', stashCarry); };
-  }, [phase, stashCarry]);
+    const onVisibility = () => { if (document.visibilityState === 'hidden') persistNow(); };
+    const onPageHide = () => { persistNow(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    return () => { document.removeEventListener('visibilitychange', onVisibility); window.removeEventListener('pagehide', onPageHide); };
+  }, [persistNow]);
 
-  /* persist the session on every meaningful change */
+  /* persist the session on every meaningful state change (the refs mirror the committed state) */
   const started = phase !== 'intro' && phase !== 'permissions';
   useEffect(() => {
-    if (!started && !resumable) return;
+    resultsRef.current = results; inventoryRef.current = inventory; takenPickupsRef.current = takenPickups;
+    itemNotesRef.current = itemNotes; prefer2DRef.current = prefer2D; gameFinishedRef.current = finished;
+    startedRef.current = started;
     if (!started) return; // nothing new yet: keep the stored session untouched until the player continues or restarts
-    const r = saveSession({
-      v: 1, gameId: gid, results, inventory, takenPickups, itemNotes, carry: carryRef.current,
-      playSeconds: playSecondsRef.current, finished, prefer2D, updatedAt: Date.now(),
-    });
-    if (!r.ok && !saveWarned.current) { saveWarned.current = true; setNotice(`💾 ${SAVE_ERROR_TEXT[r.reason]}`); }
-  }, [gid, started, resumable, results, inventory, takenPickups, itemNotes, carryTick, playTick, finished, prefer2D]);
+    persistNow();
+  }, [started, results, inventory, takenPickups, itemNotes, playTick, finished, prefer2D, persistNow]);
 
   const releaseSession = useCallback(() => {
     releaseWakeLock(wakeLockRef.current); wakeLockRef.current = null;
@@ -172,14 +202,16 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
   }, [phase, releaseSession]);
 
   const resetStage = useCallback(() => {
-    pointsRef.current = 0; hintsRef.current = 0; finishedRef.current = false;
+    pointsRef.current = 0; penaltyRef.current = 0; hintsRef.current = 0; elapsedRef.current = 0; finishedRef.current = false;
     setStagePoints(0); setHintsUsed(0); setElapsed(0); setShownHint(null);
     setLastGranted(null);
   }, []);
 
   const wipeProgress = useCallback(() => {
     clearSession(gid);
+    activeStageRef.current = null;
     carryRef.current = {}; playSecondsRef.current = 0;
+    resultsRef.current = []; inventoryRef.current = []; takenPickupsRef.current = []; itemNotesRef.current = {}; gameFinishedRef.current = false;
     setResults([]); setStageIdx(0); setRunId((r) => r + 1); setFinished(false);
     setInventory([]); setTakenPickups([]); setItemNotes({}); setInspect(null); resetHousePose();
     resetStage();
@@ -203,13 +235,15 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     // coming back to a stage that was left unfinished: its penalties, used hints and time are still there
     const c = carryRef.current[t];
     if (c) {
-      pointsRef.current = c.points; hintsRef.current = c.hintsUsed; elapsedRef.current = c.seconds;
+      pointsRef.current = c.points; penaltyRef.current = c.points; hintsRef.current = c.hintsUsed; elapsedRef.current = c.seconds;
       setStagePoints(c.points); setHintsUsed(c.hintsUsed); setElapsed(c.seconds);
       carryRef.current = { ...carryRef.current, [t]: { ...c, attempts: c.attempts + 1 } };
     }
+    activeStageRef.current = t;
+    persistNow(); // the open stage is in the session from its first second
     const placement = world.placements[t];
     setPhase(placement?.mode === 'inroom' ? 'inroom' : 'playing');
-  }, [resetStage, config.stageOrder, doneTypes, world]);
+  }, [resetStage, config.stageOrder, doneTypes, world, persistNow]);
 
   const takePickup = useCallback((pickupId: string) => {
     const pk = world.pickups.find((p) => p.id === pickupId);
@@ -227,7 +261,11 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
   }, [finalLockedReason, showNotice]);
 
   const api: StageApi = useMemo(() => ({
-    addPoints: (n: number) => { pointsRef.current += n; setStagePoints(pointsRef.current); },
+    addPoints: (n: number) => {
+      pointsRef.current += n; setStagePoints(pointsRef.current);
+      // a penalty is stored at once; a bonus is never banked, so it cannot be earned twice
+      if (n < 0) { penaltyRef.current += n; persistNow(); }
+    },
     feedback: (kind: 'good' | 'bad') => { feedbackBuzz(kind); },
     finish: () => {
       if (finishedRef.current) return;
@@ -240,16 +278,22 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
       setLastResult(res);
       // a stage is recorded once, however many taps / timers fire
       setResults((prev) => (prev.some((r) => r.type === t) ? prev : [...prev, res]));
+      if (!resultsRef.current.some((r) => r.type === t)) resultsRef.current = [...resultsRef.current, res];
       const rest = { ...carryRef.current }; delete rest[t]; carryRef.current = rest;
+      activeStageRef.current = null;
       const grant = world.placements[t]?.givesItem;
       if (grant) {
+        const note = `קיבלתם את הפריט הזה כשסיימתם את השלב "${STAGE_META[t].title}".`;
         setInventory((prev) => (prev.includes(grant) ? prev : [...prev, grant]));
         setLastGranted(grant);
-        setItemNotes((prev) => ({ ...prev, [grant]: prev[grant] ?? `קיבלתם את הפריט הזה כשסיימתם את השלב "${STAGE_META[t].title}".` }));
+        setItemNotes((prev) => ({ ...prev, [grant]: prev[grant] ?? note }));
+        if (!inventoryRef.current.includes(grant)) inventoryRef.current = [...inventoryRef.current, grant];
+        itemNotesRef.current = { ...itemNotesRef.current, [grant]: itemNotesRef.current[grant] ?? note };
       }
+      flushSession(); // the result replaces the carry in one write
       setPhase('stage-done');
     },
-  }), [config.stageOrder, world]);
+  }), [config.stageOrder, world, persistNow, flushSession]);
 
   useEffect(() => { stageIdxRef.current = stageIdx; }, [stageIdx]);
 
@@ -259,14 +303,15 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     const next = hints[hintsRef.current];
     hintsRef.current += 1; setHintsUsed(hintsRef.current);
     setShownHint(next);
+    persistNow(); // a paid hint is stored at once
     buzz(15);
   };
 
-  const restart = () => { wipeProgress(); setPhase('intro'); };
+  const restart = () => { startedRef.current = false; wipeProgress(); setPhase('intro'); };
   /** leave an unfinished stage for the house — the session and the stage's penalties stay */
-  const backToHouse = () => { stashCarry(); setShownHint(null); setPhase('house'); };
+  const backToHouse = () => { persistNow(); activeStageRef.current = null; setShownHint(null); setPhase('house'); };
   /** leave the game for the menu — progress is kept and can be continued */
-  const exitToMenu = () => { if (phase === 'playing' || phase === 'inroom') stashCarry(); onBack(); };
+  const exitToMenu = () => { persistNow(); activeStageRef.current = null; onBack(); };
 
   const noticeEl = notice ? <div className="world-toast pop-in" role="status">{notice}</div> : null;
 
@@ -430,7 +475,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
           />
         )}
         {!use3D && webglOk ? <button type="button" className="btn btn-teal" data-testid="switch-3d" onClick={() => setPrefer2D(false)}>🏠 מעבר לבית התלת־ממדי</button> : null}
-        {use3D ? null : <button type="button" className="btn btn-ghost" data-testid="exit-menu" onClick={exitToMenu}>↩ יציאה לתפריט (ההתקדמות נשמרת)</button>}
+        {use3D ? null : <button type="button" className="btn btn-ghost" data-testid="exit-menu" onClick={exitToMenu}>{saveFailed ? '↩ יציאה לתפריט (שימו לב: ההתקדמות לא נשמרת במכשיר הזה)' : '↩ יציאה לתפריט (ההתקדמות נשמרת)'}</button>}
         {noticeEl}
         {inspectEl}
       </div>
@@ -490,10 +535,11 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
           <button type="button" className="btn btn-mustard" disabled={hintsLeft <= 0} onClick={useHint}>💡 רמז (−50){hintsLeft > 0 ? ` · נותרו ${hintsLeft}` : ''}</button>
           <button type="button" className="btn btn-ghost" data-testid="back-to-house" onClick={backToHouse}>🏠 חזרה לבית</button>
         </div>
-        <p className="muted" style={{ margin: 0, color: 'rgba(255,246,233,.8)' }}>חזרה לבית שומרת את המשחק; השלב הזה יתחיל מחדש, עם הרמזים והטעויות שכבר נספרו.</p>
+        <p className="muted" style={{ margin: 0, color: 'rgba(255,246,233,.8)' }}>{saveFailed ? 'חזרה לבית לא מוחקת את המשחק' : 'חזרה לבית שומרת את המשחק'}; השלב הזה יתחיל מחדש, עם הרמזים והטעויות שכבר נספרו.</p>
         {inventory.length > 0 ? inventoryBar : null}
         {usedHintsEl}
         <StagePlayer key={`${stageIdx}-${runId}`} content={content} celebrantName={config.celebrantName} api={api} />
+        {noticeEl}
       </div>
     );
   }

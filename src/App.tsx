@@ -81,7 +81,7 @@ export default function App() {
           <Home
             config={config}
             source={active}
-            progress={session && !session.finished && session.results.length + session.inventory.length > 0 ? { done: session.results.length, total: config.stageOrder.length } : null}
+            progress={session && !session.finished && session.results.length + session.inventory.length + Object.keys(session.carry).length > 0 ? { done: session.results.length, total: config.stageOrder.length } : null}
             hasDraft={!!draft.config}
             otherGame={active === 'link' && own ? { label: `המשחק שיצרתי (${own.celebrantName})`, pick: () => setActive('own') } : active !== 'link' && linkGame ? { label: `המשחק מהקישור (${linkGame.celebrantName})`, pick: () => setActive('link') } : null}
             onCreate={() => setScreen('creator')}
