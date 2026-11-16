@@ -773,7 +773,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
             <span className="cr-tray-slots" aria-hidden="true">
               {[0, 1, 2, 3, 4].map((i) => (selected[i] ? <StageArt key={i} type={selected[i]} className="cr-slot" /> : <span key={i} className="cr-slot empty">{i + 1}</span>))}
             </span>
-            <span className="cr-tray-text"><strong>נבחרו {selected.length} מתוך 5</strong>{canProceedStages ? ' ✓' : missing === 1 ? ' · בחרו עוד שלב אחד' : missing > 0 ? ` · בחרו עוד ${missing}` : ''}</span>
+            <span className="cr-tray-text"><strong>נבחרו {selected.length} מתוך 5</strong>{canProceedStages ? ' ✓' : missing > 0 ? ` · עוד ${missing}` : ''}</span>
           </div>
         ) : null}
         <div className="cr-dock-row">

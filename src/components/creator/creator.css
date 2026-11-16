@@ -310,10 +310,9 @@
 .cr-assure-more { font-weight: 700; }
 .cr-assure.bad { background: linear-gradient(160deg, #FFF4EF, #FDE4DC); border-color: rgba(178,60,27,.6); color: #6B200D; }
 .cr-assure.bad .cr-assure-icon { background: var(--coral-dark); box-shadow: 0 0 0 5px rgba(228,87,46,.2); }
-.cr .card.cr-content { --st: var(--green); padding: 4px 14px; overflow: hidden; position: relative; }
-.cr .card.cr-content::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; width: 6px; background: var(--st); }
-.cr .card.cr-content.warn { --st: var(--mustard); }
-.cr .card.cr-content.bad { --st: var(--coral); }
+.cr .card.cr-content { padding: 4px 14px; }
+.cr .card.cr-content.warn { border-color: var(--mustard); }
+.cr .card.cr-content.bad { border-color: var(--coral); box-shadow: 0 0 0 2px rgba(228,87,46,.45), 0 14px 30px rgba(0,0,0,.45); }
 .cr-info { padding: 10px 12px; margin-bottom: 10px; border-radius: 13px; font-size: 14.5px; line-height: 1.55; background: #E6F3F2; border: 1.5px solid rgba(20,102,106,.4); color: #123F42; }
 .cr-modal-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
 .cr-modal-head .icon-btn { width: 48px; height: 48px; }
