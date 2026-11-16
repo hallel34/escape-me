@@ -21,7 +21,17 @@ const RECT: Record<RoomId, { x0: number; x1: number; z0: number; z1: number }> =
 const SHORT: Record<RoomId, string> = {
   entrance: 'כניסה', living: 'סלון', kitchen: 'מטבח', hallway: 'מסדרון', bedroom1: 'ילדים', bedroom2: 'הורים', bathroom: 'אמבטיה',
 };
-const pct = (v: number, min: number, span: number) => `${(((v - min) / span) * 100).toFixed(2)}%`;
+const px = (x: number) => ((x + 6.5) / 13) * 100;
+/** Depth is stretched a little around the narrow hallway so every room stays a comfortable touch target. */
+const Z_STOPS: [number, number][] = [[-5, 0], [-0.8, 40], [0.8, 58], [2, 70], [5, 100]];
+const pz = (z: number) => {
+  for (let i = 1; i < Z_STOPS.length; i++) {
+    const [z0, p0] = Z_STOPS[i - 1]; const [z1, p1] = Z_STOPS[i];
+    if (z <= z1) return p0 + ((z - z0) / (z1 - z0)) * (p1 - p0);
+  }
+  return 100;
+};
+const pc = (n: number) => `${n.toFixed(2)}%`;
 
 export interface MapPin { use: SpotUse; label: string; title: string }
 
@@ -33,7 +43,7 @@ export default function HouseMap({ pins, activeKey, room, onRoom }: {
   pins: MapPin[];
   /** `${kind}:${id}` of the piece being placed, if any */
   activeKey: string | null;
-  room: RoomId;
+  room: RoomId | null;
   onRoom: (room: RoomId) => void;
 }) {
   return (
@@ -48,7 +58,7 @@ export default function HouseMap({ pins, activeKey, room, onRoom }: {
             className={`cr-room cr-room-${r.id}${room === r.id ? ' on' : ''}`}
             aria-pressed={room === r.id}
             aria-label={`${ROOM_MAP[r.id].label}${names ? ` — ${names}` : ' — ריק'}`}
-            style={{ left: pct(b.x0, -6.5, 13), top: pct(b.z0, -5, 10), width: pct(b.x1, b.x0, 13), height: pct(b.z1, b.z0, 10) }}
+            style={{ left: pc(px(b.x0)), top: pc(pz(b.z0)), width: pc(px(b.x1) - px(b.x0)), height: pc(pz(b.z1) - pz(b.z0)) }}
             onClick={() => onRoom(r.id)}
           >
             <span className="cr-room-name"><span aria-hidden="true">{r.emoji}</span> {SHORT[r.id]}</span>

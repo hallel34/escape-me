@@ -21,7 +21,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { makeArtAtlas, makeFabricSet, makeShadowAtlas, makeWoodGrainSet } from './canvasTextures';
+import { makeArtAtlas, makeFabricSet, makeShadowAtlas, makeWoodGrainSet, makeWovenRugTexture } from './canvasTextures';
 
 /* ------------------------------------------------------------------ */
 /* Materials                                                           */
@@ -47,15 +47,15 @@ export function makeFurnitureMaterials(): FurnMats {
   const mats: Record<MatKey, THREE.Material> = {
     wood: new THREE.MeshStandardMaterial({
       map: wood.map, normalMap: wood.normalMap, normalScale: new THREE.Vector2(0.35, 0.35),
-      roughness: 0.58, vertexColors: true,
+      roughness: 0.58, vertexColors: true, envMapIntensity: 1.8,
     }),
-    paint: new THREE.MeshStandardMaterial({ roughness: 0.48, vertexColors: true }),
+    paint: new THREE.MeshStandardMaterial({ roughness: 0.48, vertexColors: true, envMapIntensity: 2.4 }),
     fabric: new THREE.MeshStandardMaterial({
       map: fabric.map, normalMap: fabric.normalMap, normalScale: new THREE.Vector2(0.55, 0.55),
-      roughness: 0.96, vertexColors: true,
+      roughness: 0.96, vertexColors: true, envMapIntensity: 2.0,
     }),
     metal: new THREE.MeshStandardMaterial({ metalness: 0.9, roughness: 0.32, vertexColors: true }),
-    ceramic: new THREE.MeshStandardMaterial({ roughness: 0.16, vertexColors: true }),
+    ceramic: new THREE.MeshStandardMaterial({ roughness: 0.16, vertexColors: true, envMapIntensity: 2.2 }),
     gloss: new THREE.MeshStandardMaterial({ roughness: 0.1, metalness: 0.55, vertexColors: true }),
     glow: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
     glass: new THREE.MeshStandardMaterial({
@@ -119,7 +119,7 @@ export class Kit {
 
   /** Takes ownership of `geo` (part-local), bakes UV + colour and stores it in world space. */
   add(key: MatKey, geo: THREE.BufferGeometry, world: THREE.Matrix4, o: PartOpts, dims?: [number, number, number]): void {
-    let g = geo;
+    const g = geo;
     if (!g.index) {
       const n = g.attributes.position.count;
       const idx = new Uint32Array(n); for (let i = 0; i < n; i++) idx[i] = i;
@@ -169,7 +169,6 @@ export class Kit {
       col[i * 3] = tmpColor.r * f; col[i * 3 + 1] = tmpColor.g * f; col[i * 3 + 2] = tmpColor.b * f;
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    g = g.morphAttributes && Object.keys(g.morphAttributes).length ? g.clone() : g;
     let list = this.parts.get(key);
     if (!list) { list = []; this.parts.set(key, list); }
     list.push(g);
@@ -382,10 +381,6 @@ export function doorLeaf(p: Piece, o: DoorLeafOpts): void {
   const st = 0.105;
   const railY = [h - st / 2, 0.98, 0.11];
   const railH = [st, 0.13, 0.2];
-  [1, -1].forEach((s) => {
-    const z = s * (t / 2 - 0.0055);
-    void z;
-  });
   // stiles + rails run through the full thickness: one part each, both faces
   p.rbox('wood', st, h, t, st / 2, h / 2 + 0.008, 0, { c: o.wood, r: 0.004 });
   p.rbox('wood', st, h, t, w - st / 2, h / 2 + 0.008, 0, { c: o.wood, r: 0.004 });
@@ -470,7 +465,7 @@ export function doubleBed(p: Piece, L: number, W: number): void {
   const dz = hbT + 0.02 + mL - dl / 2 + 0.02;
   p.geo('fabric', duvetGeo(mW + 0.1, 0.15, dl, 1.3), 0, top - 0.02, dz, { c: 0xf1ebdf });
   p.geo('fabric', softBox(mW + 0.08, 0.06, 0.26, 0.028, 3), 0, top + 0.055, dz - dl / 2 + 0.12, { c: 0xfaf6ee });
-  p.geo('fabric', duvetGeo(mW + 0.14, 0.05, 0.5, 4.2), 0, top + 0.052, hbT + mL - 0.36, { c: C.terracotta });
+  p.geo('fabric', duvetGeo(mW + 0.14, 0.045, 0.4, 4.2), 0, top + 0.05, hbT + mL - 0.34, { c: 0xa9694f });
   // pillows: two sleeping + two euro shams + one accent
   [-1, 1].forEach((s) => {
     p.geo('fabric', pillowGeo(0.66, 0.17, 0.42), s * mW * 0.25, top + 0.075, hbT + 0.33, { c: 0xfbf8f0, rx: 0.22, ry: s * 0.04 });
@@ -750,12 +745,14 @@ export function sconce(p: Piece): void {
 }
 
 /** Curtain pair on a rod. Local: wall at z = 0, facing +Z, x centred on the window; y = rod height. */
-export function curtains(p: Piece, winW: number, drop: number, color: number, seed: number, rodColor = C.black): void {
+export function curtains(p: Piece, winW: number, drop: number, color: number, seed: number, sides: number[] = [-1, 1], rodColor = C.black): void {
   const rodW = winW + 0.56;
   p.cyl('metal', 0.011, 0.011, rodW, 0, 0, 0.07, { c: rodColor, n: 8, rz: Math.PI / 2 });
   [-1, 1].forEach((s) => {
     p.cyl('metal', 0.02, 0.02, 0.03, s * (rodW / 2 + 0.01), 0, 0.07, { c: rodColor, n: 8, rz: Math.PI / 2 });
     p.cyl('metal', 0.006, 0.006, 0.07, s * (rodW / 2 - 0.05), 0, 0.035, { c: rodColor, n: 6, rx: Math.PI / 2 });
+  });
+  sides.forEach((s) => {
     const pw = winW * 0.36;
     p.geo('fabric', drapeGeo(pw, drop, 5, 0.03, seed + s), s * (winW / 2 + 0.06), -0.012, 0.075, { c: color });
   });
@@ -928,4 +925,179 @@ export function roomCreases(dk: DecalKit): void {
     spans('z', x0, z0 + T, z1 - T).forEach(([a, b]) => dk.crease(x0 + T, a, x0 + T, b, 1, 0, W, S));
     spans('z', x1, z0 + T, z1 - T).forEach(([a, b]) => dk.crease(x1 - T, a, x1 - T, b, -1, 0, W, S));
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* The whole pass: furniture + dressing + grounding                    */
+/* ------------------------------------------------------------------ */
+const HALF = Math.PI / 2;
+
+/** Static door lining (jambs + head) for an opening centred at (cx, cz). */
+export function doorLining(p: Piece): void {
+  [-1, 1].forEach((s) => p.rbox('paint', 0.03, 2.1, 0.17, s * 0.46, 1.05, 0, { c: C.white, r: 0.004 }));
+  p.rbox('paint', 0.95, 0.03, 0.17, 0, 2.085, 0, { c: C.white, r: 0.004 });
+}
+
+/**
+ * Builds every procedural furniture piece, the room dressing and the fake
+ * grounding (contact shadows / crease AO / light washes) and adds it to the
+ * scene. Purely visual — House3D owns colliders, anchors and the door rigs.
+ */
+export function buildFurniture(scene: THREE.Scene, fm: FurnMats, glowTex: THREE.Texture): void {
+  const kLiving = new Kit(fm); const kKitchen = new Kit(fm); const kB1 = new Kit(fm);
+  const kB2 = new Kit(fm); const kBath = new Kit(fm); const kHall = new Kit(fm);
+  const sh = new DecalKit(); const wash = new DecalKit();
+  const warm: [number, number, number] = [1.0, 0.72, 0.4];
+  const blobBox = (x0: number, x1: number, z0: number, z1: number, s = 0.5, margin = 0.16) =>
+    sh.blob((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, s, margin);
+  const glow = (x: number, y: number, z: number, size: number, opacity: number) => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, transparent: true, opacity, color: 0xffd9a8, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    sp.scale.set(size, size, 1);
+    sp.position.set(x, y, z);
+    scene.add(sp);
+  };
+  const rug = (kind: 'kids' | 'berber' | 'bath', w: number, d: number, x: number, z: number, rotZ = 0) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d),
+      new THREE.MeshStandardMaterial({ map: makeWovenRugTexture(kind), roughness: 1 }));
+    m.rotation.x = -HALF; m.rotation.z = rotZ;
+    m.position.set(x, 0.0125, z);
+    scene.add(m);
+    if (rotZ === 0) sh.blob(x, z, w, d, 0.22, 0.05, 0.0105);
+    else sh.blob(x, z, d, w, 0.22, 0.05, 0.0105);
+  };
+
+  roomCreases(sh);
+
+  /* ---------------- LIVING ---------------- */
+  libraryShelves(kLiving);
+  floorLamp(kLiving.piece(-2.92, -0.72), 1.44);
+  blobBox(-6.44, -5.9, -4.05, -1.35, 0.5);
+  sh.wall(-6.417, 0.95, -2.7, 1, 0, 3.3, 2.3, 0.3);
+  blobBox(-5.15, -3.25, -4.8, -4.4, 0.5);           // TV cabinet
+  blobBox(-5.19, -3.21, -1.85, -0.95, 0.55);        // sofa
+  sh.blob(-4.2, -3.35, 1.0, 1.0, 0.4, 0.2, 0.0175); // coffee table (above the rug)
+  sh.blob(-2.0, -4.15, 0.8, 0.8, 0.5);              // armchair
+  sh.blob(-5.95, -4.45, 0.34, 0.34, 0.45);          // tall plant
+  sh.blob(-2.92, -0.72, 0.26, 0.26, 0.4, 0.1);      // floor lamp
+  wash.wall(-2.92, 1.5, 0.717, 0, -1, 1.5, 1.7, 0.16, warm);
+
+  /* ---------------- KITCHEN ---------------- */
+  kitchenRun(kKitchen);
+  sh.crease(-1.12, -4.0, 3.16, -4.0, 0, 1, 0.3, 0.55);
+  fridge(kKitchen.piece(5.95, -4.65), 0.817, 0.555, 1.82);
+  blobBox(5.54, 6.36, -4.93, -4.37, 0.5);
+  sh.wall(5.95, 0.95, -4.917, 0, 1, 1.15, 2.2, 0.26);
+  wardrobe(kKitchen.piece(6.1, -2.2, -HALF), { w: 1.02, d: 0.6375, h: 2.3, color: C.sage, handle: C.brass }); // pantry
+  blobBox(5.78, 6.42, -2.71, -1.69, 0.5);
+  sh.wall(6.417, 1.15, -2.2, -1, 0, 1.4, 2.6, 0.2);
+  diningTable(kKitchen.piece(3.95, -2.5), 1.767, 0.94, 0.7);
+  blobBox(3.07, 4.83, -2.97, -2.03, 0.34, 0.22);
+  ([[3.6, -3.1], [4.4, -3.1], [3.4, -1.9], [4.2, -1.9]] as const).forEach(([x, z]) => sh.blob(x, z, 0.4, 0.5, 0.36, 0.1));
+  // warm wash from the under-cabinet strips onto the backsplash and worktop
+  wash.wall(-0.34, 1.2, -4.905, 0, 1, 1.9, 0.75, 0.3, warm);
+  wash.wall(2.71, 1.2, -4.905, 0, 1, 1.1, 0.75, 0.3, warm);
+
+  /* ---------------- ENTRANCE + HALLWAY ---------------- */
+  wardrobe(kHall.piece(2.6, -0.4, 0), { w: 1.02, d: 0.6375, h: 2.3, color: C.white }); // hall closet
+  blobBox(2.09, 3.11, -0.72, -0.08, 0.5);
+  sh.wall(2.6, 1.15, -0.717, 0, 1, 1.4, 2.6, 0.2);
+  sconce(kHall.piece(2.9, 0.725, Math.PI, 1.9));
+  wash.wall(2.9, 1.86, 0.717, 0, -1, 1.2, 1.3, 0.26, warm);
+  glow(2.9, 1.92, 0.6, 0.5, 0.45);
+  blobBox(3.58, 4.32, -0.71, -0.09, 0.42);          // console table
+  blobBox(3.54, 4.76, 1.24, 1.96, 0.5);             // shoe cabinet
+  blobBox(6.13, 6.43, 1.15, 2.1, 0.4, 0.1);         // shoe rack
+  sh.blob(-0.7, -1.35, 0.4, 0.4, 0.42);             // plants
+  sh.blob(2.95, 4.5, 0.45, 0.45, 0.42);
+  wash.wall(3.7, 1.15, -0.717, 0, 1, 1.3, 1.5, 0.2, warm); // console lamp
+  // front door: closed leaf in a darker wood on the east wall
+  doorLeaf(kHall.piece(6.395, 0.6 - 0.445, -HALF), { w: 0.89, h: 2.06, wood: C.walnut, panel: C.walnutDark, metal: C.brass });
+
+  /* ---------------- BEDROOM 1 (kids) ---------------- */
+  bunkBed(kB1.piece(-6.425, 2.9, HALF), 1.965, 1.02);
+  blobBox(-6.43, -4.45, 2.39, 3.41, 0.55);
+  sh.wall(-6.417, 0.8, 2.9, 1, 0, 1.5, 2.0, 0.3);
+  deskChair(kB1.piece(-2.6, 1.98, Math.PI), C.teal);
+  sh.blob(-2.6, 1.98, 0.5, 0.5, 0.38);
+  monitor(kB1.piece(-2.62, 1.1, 0, 0.74));
+  wardrobe(kB1.piece(-1.6, 3.6, -HALF), { w: 1.02, d: 0.6375, h: 2.3, color: C.white, handle: C.brass });
+  blobBox(-1.92, -1.28, 3.09, 4.11, 0.5);
+  sh.wall(-1.283, 1.15, 3.6, -1, 0, 1.4, 2.6, 0.2);
+  blobBox(-3.125, -2.075, 0.94, 1.6, 0.36);         // desk
+  blobBox(-1.86, -1.24, 0.9, 2.3, 0.5);             // piano
+  blobBox(-4.98, -4.22, 4.59, 4.85, 0.45);          // toy shelf
+  rug('kids', 2.1, 1.35, -3.45, 3.25);
+  {
+    // window (west wall): one drape on the free side + rod
+    curtains(kB1.piece(-6.425, 1.35, HALF, 2.38), 1.1, 2.22, C.blush, 2, [-1]);
+    // north wall: two framed prints + a shelf over the desk
+    const n = kB1.piece(0, 0.875, 0);
+    framedArt(n, 3, 0.4, 0.5, -5.55, 1.55, C.oak);
+    framedArt(n, 1, 0.4, 0.5, -4.95, 1.55, C.oak);
+    wallShelf(n, 0.95, -2.6, 1.5, 0.19);
+    const bx = bookRow(n, -3.02, 1.5, 0.1, 9, 77);
+    pottedPlant(n.sub(-2.28, 1.5, 0.1), 0.62, 0xf1ebdf);
+    n.rbox('paint', 0.09, 0.09, 0.09, bx + 0.09, 1.545, 0.1, { c: C.mustard, r: 0.012, ry: 0.4 });
+    sh.wall(-2.6, 1.44, 0.883, 0, 1, 1.1, 0.22, 0.3);
+    // bean bag in the free corner
+    const bag = softBox(0.72, 0.5, 0.72, 0.24, 4, (v) => { if (v.y > 0) { v.y -= 0.1 * (1 - Math.min(1, Math.hypot(v.x, v.z) / 0.3)); v.z -= 0.05; } else { v.x *= 1.08; v.z *= 1.08; } });
+    kB1.piece(-6.0, 4.5, 0.6).geo('fabric', bag, 0, 0.25, 0, { c: C.blush });
+    sh.blob(-6.0, 4.5, 0.6, 0.6, 0.5, 0.14);
+  }
+
+  /* ---------------- BEDROOM 2 (parents) ---------------- */
+  doubleBed(kB2.piece(-1.126, 3.0, HALF), 1.91, 1.62);
+  blobBox(-1.13, 0.79, 2.19, 3.81, 0.6);
+  sh.wall(-1.117, 0.75, 3.0, 1, 0, 2.1, 1.6, 0.3);
+  wardrobe(kB2.piece(3.0, 1.7, -HALF), { w: 1.02, d: 0.6375, h: 2.3, color: C.greige });
+  blobBox(2.68, 3.32, 1.19, 2.21, 0.5);
+  sh.wall(3.317, 1.15, 1.7, -1, 0, 1.4, 2.6, 0.2);
+  blobBox(-1.12, -0.7, 1.47, 2.03, 0.45);           // nightstands
+  blobBox(-1.12, -0.7, 3.97, 4.53, 0.45);
+  blobBox(1.33, 2.47, 4.27, 4.93, 0.5);             // dresser
+  rug('berber', 1.7, 2.5, 0.95, 3.0, HALF);
+  [1.75, 4.25].forEach((z) => {
+    const y = tableLamp(kB2.piece(-0.97, z + (z < 3 ? 0.02 : -0.02), 0, 0.7), z < 3 ? 0xe9e2d2 : 0xe9e2d2, 1.05);
+    glow(-0.97, 0.7 + y, z, 0.62, 0.42);
+    wash.wall(-1.117, 1.2, z, 1, 0, 1.25, 1.5, 0.2, warm);
+  });
+  {
+    const w = kB2.piece(-1.125, 3.0, HALF);
+    framedArt(w, 0, 0.46, 0.575, -0.34, 1.72, C.walnut);
+    framedArt(w, 2, 0.46, 0.575, 0.34, 1.72, C.walnut);
+    curtains(kB2.piece(0.2, 4.925, Math.PI, 2.38), 1.1, 2.22, C.linen, 5);
+    framedArt(kB2.piece(0, 0.875, 0), 1, 0.42, 0.525, 2.05, 1.55, C.walnut);
+  }
+
+  /* ---------------- BATHROOM ---------------- */
+  bathtub(kBath.piece(4.25, 2.48), 1.547, 0.728);
+  sh.crease(3.48, 2.85, 5.03, 2.85, 0, 1, 0.26, 0.5);
+  vanity(kBath.piece(6.2, 3.6, -HALF), 0.527, 0.45);
+  sh.blob(6.2, 3.6, 0.4, 0.5, 0.3, 0.14);
+  sh.wall(6.416, 0.62, 3.6, -1, 0, 0.8, 0.7, 0.3);
+  wash.wall(6.416, 1.52, 3.6, -1, 0, 1.25, 1.25, 0.34, warm);
+  mirrorCabinet(kBath.piece(6.425, 4.35, -HALF, 1.12), 0.44, 0.7, 0.14);
+  toilet(kBath.piece(4.0, 4.54, Math.PI), 0.7634);
+  sh.blob(4.0, 4.6, 0.36, 0.56, 0.45, 0.12);
+  washingMachine(kBath.piece(5.9, 4.61, Math.PI), 0.62);
+  blobBox(5.59, 6.21, 4.3, 4.92, 0.5);
+  sh.blob(5.15, 4.55, 0.4, 0.4, 0.4, 0.1);          // laundry basket
+  rug('bath', 0.9, 0.55, 4.25, 3.28);
+  {
+    // oak shelf over the toilet: rolled towels + a plant
+    const s = kBath.piece(4.0, 4.925, Math.PI);
+    wallShelf(s, 0.62, 0, 1.38, 0.2);
+    [[-0.19, C.white], [-0.06, C.sage], [-0.125, C.linen]].forEach(([x, c], i) => {
+      s.cyl('fabric', 0.06, 0.06, 0.17, x, 1.38 + 0.06 + (i === 2 ? 0.105 : 0), 0.1, { c, n: 12, rx: HALF });
+    });
+    pottedPlant(s.sub(0.17, 1.38, 0.1), 0.6, 0xf1ebdf);
+    sh.wall(4.0, 1.32, 4.917, 0, -1, 0.75, 0.22, 0.3);
+  }
+
+  ([[kLiving, 'furn-living'], [kKitchen, 'furn-kitchen'], [kHall, 'furn-hall'], [kB1, 'furn-bed1'], [kB2, 'furn-bed2'], [kBath, 'furn-bath']] as const)
+    .forEach(([k, name]) => scene.add(k.build(name)));
+  scene.add(sh.build(fm.shadow, 'contact-shadows'));
+  scene.add(wash.build(fm.wash, 'light-washes'));
 }

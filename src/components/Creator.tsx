@@ -233,7 +233,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
         : openExtra && world.pickups.some((p) => p.id === openExtra) ? { kind: 'pickup', id: openExtra } : null;
   const isActive = (u: { kind: PieceKind; id: string }) => !!active && active.kind === u.kind && active.id === u.id;
   const activeUse = active ? uses.find(isActive) ?? null : null;
-  const viewRoom: RoomId = mapRoom ?? (activeUse?.room as RoomId | undefined) ?? 'living';
+  const viewRoom: RoomId | null = mapRoom ?? (activeUse?.room as RoomId | undefined) ?? null;
   const selectPiece = (kind: PieceKind, id: string) => {
     if (kind === 'stage') { setOpenStage(id as StageType); setOpenExtra(null); } else { setOpenStage(null); setOpenExtra(id); }
     setMapRoom(null);
@@ -344,7 +344,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
       <header className="stepper">
         <div className="cr-topline">
           <strong className="cr-title" ref={titleRef} tabIndex={-1} data-testid="creator-title">🎬 במאי · {STEPS[step]}</strong>
-          <span className={`autosave-status${storageError ? ' failed' : ''}`} role="status">{savedAt ? '✓ נשמר אוטומטית' : storageError ? '⚠️ השמירה נכשלה' : ''}</span>
+          <span className={`autosave-status${storageError ? ' failed' : ''}`} role="status">{savedAt ? <>✓ נשמר<span className="autosave-long"> אוטומטית</span></> : storageError ? '⚠️ השמירה נכשלה' : null}</span>
         </div>
         <ol className="stepper-steps" aria-label="שלבי הבנייה">
           {STEP_SHORT.map((s, i) => (
@@ -444,6 +444,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
           <>
             <section className="card cr-mapcard" aria-label="מפת הבית">
               <div className="cr-pieces" role="group" aria-label="מה ממקמים?">
+                <span className="cr-cap" aria-hidden="true">מה ממקמים?</span>
                 {uses.map((u) => (
                   <button type="button" key={`${u.kind}:${u.id}`} data-testid={`piece-${u.id}`} className={`cr-piece${isActive(u) ? ' on' : ''}`} aria-pressed={isActive(u)} aria-label={pieceLabel(u)} onClick={() => togglePiece(u.kind, u.id)}>
                     <span className={`cr-pin ${pinClass(u.kind)}`}>{pinLabel(u)}</span>
@@ -451,8 +452,8 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
                   </button>
                 ))}
               </div>
-              <HouseMap pins={pins} activeKey={active ? `${active.kind}:${active.id}` : null} room={viewRoom} onRoom={(r) => setMapRoom(r)} />
-              <div className="cr-roompanel" data-testid="room-panel">
+              <HouseMap pins={pins} activeKey={active ? `${active.kind}:${active.id}` : null} room={viewRoom} onRoom={(r) => setMapRoom(!active && r === mapRoom ? null : r)} />
+              {viewRoom ? (<div className="cr-roompanel" data-testid="room-panel">
                 <div className="cr-roompanel-head">
                   <strong><span aria-hidden="true">{ROOM_MAP[viewRoom].emoji}</span> {ROOM_MAP[viewRoom].label}</strong>
                   <span className="cr-roompanel-hint" role="status">
@@ -474,8 +475,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
                     );
                   })}
                 </div>
-              </div>
-              <p className="cr-legend"><span className="cr-pin cr-pin-stage">1</span> שלב <span className="cr-pin cr-pin-pickup">🧺</span> פריט נסתר <span className="cr-pin cr-pin-final">🔐</span> היעד הסופי</p>
+              </div>) : <p className="cr-maphint">👆 הקישו על חדר כדי לראות את החפצים שבו, או בחרו למעלה מה למקם.</p>}
             </section>
 
             <section className="card cr-list">
@@ -773,7 +773,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
             <span className="cr-tray-slots" aria-hidden="true">
               {[0, 1, 2, 3, 4].map((i) => (selected[i] ? <StageArt key={i} type={selected[i]} className="cr-slot" /> : <span key={i} className="cr-slot empty">{i + 1}</span>))}
             </span>
-            <span className="cr-tray-text"><strong>נבחרו {selected.length} מתוך 5</strong>{canProceedStages ? ' · מעולה ✓' : missing === 1 ? ' · בחרו עוד שלב אחד' : missing > 0 ? ` · בחרו עוד ${missing}` : ''}</span>
+            <span className="cr-tray-text"><strong>נבחרו {selected.length} מתוך 5</strong>{canProceedStages ? ' ✓' : missing === 1 ? ' · בחרו עוד שלב אחד' : missing > 0 ? ` · בחרו עוד ${missing}` : ''}</span>
           </div>
         ) : null}
         <div className="cr-dock-row">

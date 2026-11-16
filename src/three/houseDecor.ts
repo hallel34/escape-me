@@ -240,19 +240,7 @@ export function buildArchitecture(scene: THREE.Scene): void {
       box(g, 0.03, 2.1, 0.09, 6.4, 1.05, fz + 0.55, M.trim);
       box(g, 0.03, 0.09, 1.19, 6.4, 2.15, fz, M.trim);
     });
-    const doorFaceX = 6.36;
-    // two recessed-look panels (proud thin frames) on the door leaf
-    [[1.52, 0.62, 0.72], [0.62, 0.5, 0.86]].forEach(([py, ph, pw]) => {
-      box(g, 0.015, ph, pw, doorFaceX, py, 0.6, M.trimWood);
-      box(g, 0.02, ph - 0.12, pw - 0.12, doorFaceX - 0.002, py, 0.6,
-        new THREE.MeshStandardMaterial({ color: 0x5d3f24, roughness: 0.65 }));
-    });
-    const lever = new THREE.Group();
-    cyl(lever, 0.016, 0.016, 0.05, 10, 0, 0, 0, M.steel, { rotX: Math.PI / 2 });
-    const arm = box(lever, 0.02, 0.025, 0.13, 0, 0, -0.08, M.steel);
-    arm.position.x = -0.01;
-    lever.position.set(6.33, 1.02, 0.22);
-    g.add(lever);
+    // (v11: the leaf, panels and handle are procedural — houseFurniture.doorLeaf)
   }
 
   /* ---- window sills + deeper outer frames (existing panes stay) ---- */
@@ -502,27 +490,7 @@ export function buildLivingDecor(scene: THREE.Scene): void {
 export function buildKitchenDecor(scene: THREE.Scene): void {
   const g = new THREE.Group();
   scene.add(g);
-  const frontMat = new THREE.MeshStandardMaterial({ color: 0xd8cdb8, roughness: 0.6 });
-  const panelMat = new THREE.MeshStandardMaterial({ color: 0xcabfa8, roughness: 0.65 });
-
-  /* Cabinet door-front insets + bar handles.
-     Base run fronts face south at z ≈ -4.0; uppers at z ≈ -4.47. */
-  const doorFront = (cx: number, cy: number, cz: number, w: number, h: number) => {
-    box(g, w, h, 0.016, cx, cy, cz, frontMat);
-    box(g, w - 0.14, h - 0.14, 0.008, cx, cy, cz + 0.008, panelMat);
-    const handle = cyl(g, 0.011, 0.011, Math.min(0.34, w * 0.55), 10, cx, cy + h / 2 - 0.09, cz + 0.035, M.steel, { rotZ: Math.PI / 2 });
-    handle.rotation.z = Math.PI / 2;
-  };
-  [-0.67, 0.19, 2.71].forEach((cx) => doorFront(cx, 0.47, -3.985, 0.78, 0.78));
-  [-0.67, 0.19, 2.71].forEach((cx) => {
-    // upper doors: handle along the bottom edge instead
-    box(g, 0.78, 0.68, 0.016, cx, 1.78, -4.465, frontMat);
-    box(g, 0.64, 0.54, 0.008, cx, 1.78, -4.457, panelMat);
-    const handle = cyl(g, 0.011, 0.011, 0.34, 10, cx, 1.47, -4.43, M.steel, { rotZ: Math.PI / 2 });
-    handle.rotation.z = Math.PI / 2;
-  });
-  /* drawer lines on the drawer cabinet */
-  [0.68, 0.42].forEach((dy) => box(g, 0.78, 0.014, 0.01, 2.71, dy + 0.14, -3.978, panelMat));
+  // (v11: cabinet fronts / handles are part of houseFurniture.kitchenRun)
 
   /* Countertop dressing (counter top y ≈ 0.95).
      The kettle is now the Poly Haven GLB, placed by House3D. */
@@ -599,22 +567,19 @@ export function buildKitchenDecor(scene: THREE.Scene): void {
   }
   /* Fridge collage + THE paper note (pickup stays at its anchor) */
   {
-    const collage = new THREE.Mesh(new THREE.PlaneGeometry(0.74, 1.04),
+    const collage = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.98),
       new THREE.MeshStandardMaterial({ map: makeFridgeCollageTexture(), roughness: 0.45 }));
-    collage.position.set(5.95, 1.32, -4.1);
+    collage.position.set(5.95, 1.3, -4.3715);
     g.add(collage);
     const note = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.21),
       new THREE.MeshStandardMaterial({ map: makePaperNoteTexture(), roughness: 0.9 }));
-    note.position.set(5.95, 1.28, -4.085);
+    note.position.set(5.95, 1.28, -4.3685);
     note.rotation.z = -0.05;
     g.add(note);
     const pin = new THREE.Mesh(new THREE.SphereGeometry(0.016, 10, 8),
       new THREE.MeshStandardMaterial({ color: 0xe4572e, roughness: 0.3 }));
-    pin.position.set(5.95, 1.37, -4.078);
+    pin.position.set(5.95, 1.37, -4.362);
     g.add(pin);
-    // fridge side handles
-    const fh = cyl(g, 0.012, 0.012, 0.5, 8, 5.6, 1.35, -4.12, M.steel);
-    fh.rotation.x = 0;
   }
 
   /* Dining: 4 place settings (instanced plates/cups) + centerpiece + pendant */
@@ -815,29 +780,7 @@ export function buildHallwayDecor(scene: THREE.Scene): void {
 export function buildBedroomsDecor(scene: THREE.Scene): void {
   const g = new THREE.Group();
   scene.add(g);
-  const pillowGeo = new RoundedBoxGeometry(1, 1, 1, 3, 0.05);
-  const pillow = (x: number, y: number, z: number, w: number, rotY: number, color = 0xf7f2e4) => {
-    const p = new THREE.Mesh(pillowGeo, new THREE.MeshStandardMaterial({ color, roughness: 1 }));
-    p.scale.set(w, 0.13, 0.34);
-    p.position.set(x, y, z);
-    p.rotation.y = rotY;
-    p.rotation.x = -0.18;
-    p.castShadow = true;
-    g.add(p);
-    return p;
-  };
-  /* ---- kids bunk (bed at (-5.44,2.9) rotY PI/2, head toward -Z end) ---- */
-  pillow(-5.44, 0.57, 2.05, 0.52, Math.PI / 2);
-  // folded blanket with a wavy free edge on the lower bunk
-  box(g, 0.95, 0.07, 0.85, -5.44, 0.55, 3.35,
-    new THREE.MeshStandardMaterial({ color: 0x2a6d8a, roughness: 1 }), { shadow: true });
-  const bunkEdge = wavyPlane(0.95, 0.22, 6, 0.02,
-    new THREE.MeshStandardMaterial({ color: 0x2a6d8a, roughness: 1, side: THREE.DoubleSide }));
-  bunkEdge.position.set(-4.95, 0.45, 3.35);
-  bunkEdge.rotation.y = Math.PI / 2;
-  g.add(bunkEdge);
-  box(g, 0.95, 0.06, 0.7, -5.44, 1.24, 3.3,
-    new THREE.MeshStandardMaterial({ color: 0xe86a92, roughness: 1 })); // upper bunk blanket
+  // (v11: bunk bedding is modelled in houseFurniture.bunkBed)
   /* kids desk: book stack + pencil cup + upright books with bookend */
   bookStack(g, -2.25, 0.72, 1.2, 3, 0.95);
   cyl(g, 0.035, 0.03, 0.09, 12, -2.95, 0.765, 1.32,
@@ -862,19 +805,8 @@ export function buildBedroomsDecor(scene: THREE.Scene): void {
   };
   kidArt(-3.4, PHOTO.sunset);
   kidArt(-2.55, PHOTO.cameraArt);
-  /* a soft rug in the kids room */
-  const krug = new THREE.Mesh(new THREE.CircleGeometry(0.85, 24),
-    new THREE.MeshStandardMaterial({ color: 0x7fb069, roughness: 1 }));
-  krug.rotation.x = -Math.PI / 2;
-  krug.position.set(-3.6, 0.011, 3.2);
-  krug.receiveShadow = true;
-  g.add(krug);
-
   /* ---- parents bed (bedDouble at (-0.17,3.0) rotY PI/2) ---- */
-  pillow(-0.35, 0.68, 1.95, 0.5, Math.PI / 2);
-  pillow(-0.35, 0.68, 4.05, 0.5, Math.PI / 2);
-  box(g, 1.05, 0.08, 0.75, -0.1, 0.68, 3.85,
-    new THREE.MeshStandardMaterial({ color: 0xb8a888, roughness: 1 }), { rotY: Math.PI / 2, shadow: true }); // folded throw at foot
+  // (v11: bedding is modelled in houseFurniture.doubleBed)
   /* dresser top (y 0.72): books, small plant, standing picture frame */
   bookStack(g, 1.45, 0.72, 4.68, 2, 0.85);
   /* (nightstands are now Poly Haven ClassicNightstand, top y 0.70) */
@@ -906,36 +838,20 @@ export function buildBedroomsDecor(scene: THREE.Scene): void {
     clock.rotation.y = Math.PI / 2;
     g.add(clock);
   }
-  /* rug beside the parents bed */
-  const prug = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.9),
-    new THREE.MeshStandardMaterial({ color: 0x9a8a70, roughness: 1 }));
-  prug.rotation.x = -Math.PI / 2;
-  prug.position.set(0.85, 0.011, 3.0);
-  prug.receiveShadow = true;
-  g.add(prug);
 }
 
 export function buildBathroomDecor(scene: THREE.Scene): void {
   const g = new THREE.Group();
   scene.add(g);
-  /* Toothbrush cup + 4 brushes on the sink (sink top ≈ 0.87, at (6.2,3.6)) */
-  cyl(g, 0.04, 0.033, 0.1, 12, 6.28, 0.92, 3.28, M.ceramic, { shadow: true });
+  /* Toothbrush cup + 4 brushes on the vanity top (y 0.86) */
+  cyl(g, 0.04, 0.033, 0.1, 12, 6.3, 0.91, 3.42, M.ceramic, { shadow: true });
   const brushCols = [0xe4572e, 0x2a9d8f, 0x2a6d8a, 0xf2a007];
   brushCols.forEach((bc, i) => {
-    const bx = 6.28 + (i - 1.5) * 0.018;
-    const bz = 3.28 + ((i % 2) - 0.5) * 0.02;
-    const stick = cyl(g, 0.005, 0.005, 0.15, 6, bx, 1.03, bz,
+    const bx = 6.3 + (i - 1.5) * 0.018;
+    const bz = 3.42 + ((i % 2) - 0.5) * 0.02;
+    const stick = cyl(g, 0.005, 0.005, 0.15, 6, bx, 1.02, bz,
       new THREE.MeshStandardMaterial({ color: bc, roughness: 0.5 }), { rotZ: (i - 1.5) * 0.09 });
     stick.rotation.z = (i - 1.5) * 0.09;
-    box(g, 0.016, 0.03, 0.01, bx + (i - 1.5) * 0.008, 1.11, bz,
-      new THREE.MeshStandardMaterial({ color: 0xf7f4ec, roughness: 0.6 }));
-  });
-  /* small shelf over the sink with bottles */
-  box(g, 0.18, 0.025, 0.7, 6.36, 1.02, 3.6, M.trim, { shadow: true });
-  [3.38, 3.52, 3.68, 3.82].forEach((bz, i) => {
-    cyl(g, 0.026, 0.026, 0.11 + (i % 2) * 0.04, 10, 6.36, 1.1 + (i % 2) * 0.02, bz,
-      new THREE.MeshStandardMaterial({ color: [0x2a9d8f, 0xe8b13a, 0x7a4a8c, 0xe4572e][i], roughness: 0.35 }));
-    cyl(g, 0.01, 0.01, 0.03, 8, 6.36, 1.18 + (i % 2) * 0.04, bz, M.darkMetal);
   });
   /* Towel rail + wavy towel on the west partition wall (faces east) */
   const rail = cyl(g, 0.011, 0.011, 0.6, 10, 3.52, 1.35, 3.3, M.steel, { rotX: Math.PI / 2 });
@@ -945,27 +861,15 @@ export function buildBathroomDecor(scene: THREE.Scene): void {
   towel.position.set(3.56, 1.02, 3.3);
   towel.rotation.y = Math.PI / 2;
   g.add(towel);
-  const towel2 = wavyPlane(0.3, 0.45, 3, 0.015,
-    new THREE.MeshStandardMaterial({ map: makeTowelTexture('#fdf3e3', '#e4572e'), roughness: 1, side: THREE.DoubleSide }));
-  towel2.position.set(6.38, 1.0, 4.3);
-  towel2.rotation.y = -Math.PI / 2;
-  g.add(towel2);
-  box(g, 0.03, 0.03, 0.34, 6.4, 1.32, 4.3, M.steel); // its rail
-  /* Bottles on the tub rim + a bath mat */
-  [3.9, 4.07].forEach((bx, i) => {
-    cyl(g, 0.028, 0.028, 0.13, 10, bx, 0.675, 2.18,
-      new THREE.MeshStandardMaterial({ color: [0x2a6d8a, 0xe86a92][i], roughness: 0.35 }));
+  /* Bottles on the tub's back rim (rim top 0.56) */
+  [3.9, 4.07, 4.2].forEach((bx, i) => {
+    cyl(g, 0.028, 0.028, 0.13 + (i % 2) * 0.04, 10, bx, 0.625 + (i % 2) * 0.02, 2.155,
+      new THREE.MeshStandardMaterial({ color: [0x2a6d8a, 0xe8dcc4, 0x7a9a8c][i], roughness: 0.35 }));
   });
-  const bathMat = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.5),
-    new THREE.MeshStandardMaterial({ color: 0xa9c6c9, roughness: 1 }));
-  bathMat.rotation.x = -Math.PI / 2;
-  bathMat.position.set(4.25, 0.012, 3.25);
-  bathMat.receiveShadow = true;
-  g.add(bathMat);
   /* Toilet brush holder + spare roll on the tank */
   cyl(g, 0.05, 0.045, 0.26, 12, 4.42, 0.13, 4.62, M.ceramic);
   cyl(g, 0.006, 0.006, 0.2, 6, 4.42, 0.34, 4.62, M.steel);
-  cyl(g, 0.055, 0.055, 0.11, 14, 3.82, 0.83, 4.5, M.paper, { rotX: 0.2 });
+  cyl(g, 0.055, 0.055, 0.11, 14, 3.9, 0.866, 4.83, M.paper, { rotZ: Math.PI / 2 });
   /* Laundry basket near the washing machine */
   cyl(g, 0.24, 0.19, 0.42, 14, 5.15, 0.21, 4.55,
     new THREE.MeshStandardMaterial({ color: 0xd8cdb8, roughness: 0.9, side: THREE.DoubleSide }), { shadow: true });

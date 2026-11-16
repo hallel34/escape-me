@@ -9,6 +9,7 @@ import {
   makePhotoTexture, makeSparkleTexture, PHOTO,
 } from './canvasTextures';
 import { buildHouseDecor } from './houseDecor';
+import { buildFurniture, C as FC, doorLeaf, doorLining, Kit, makeFurnitureMaterials } from './houseFurniture';
 import { getHousePose, setHousePose } from './housePose';
 import { tapProps } from '../lib/tap';
 import './house3d.css';
@@ -24,26 +25,6 @@ import phTilesNorUrl from '../assets/ph-tiles-nor.jpg';
 import phSubwayDiffUrl from '../assets/ph-subway-diff.jpg';
 import phSubwayNorUrl from '../assets/ph-subway-nor.jpg';
 
-import bookshelfUrl from '../assets/models/bookshelf.glb?url';
-import floorLampUrl from '../assets/models/floor-lamp.glb?url';
-import ceilingLampUrl from '../assets/models/ceiling-lamp.glb?url';
-import kitchenCabinetUrl from '../assets/models/kitchen-cabinet.glb?url';
-import kitchenCabinetDrawerUrl from '../assets/models/kitchen-cabinet-drawer.glb?url';
-import kitchenCabinetUpperUrl from '../assets/models/kitchen-cabinet-upper.glb?url';
-import kitchenSinkUrl from '../assets/models/kitchen-sink.glb?url';
-import stoveUrl from '../assets/models/stove.glb?url';
-import rangeHoodUrl from '../assets/models/range-hood.glb?url';
-import fridgeUrl from '../assets/models/fridge.glb?url';
-import microwaveUrl from '../assets/models/microwave.glb?url';
-import wardrobeUrl from '../assets/models/wardrobe.glb?url';
-import diningTableUrl from '../assets/models/dining-table.glb?url';
-import rugRoundUrl from '../assets/models/rug-round.glb?url';
-import wallLampUrl from '../assets/models/wall-lamp.glb?url';
-import chairDeskUrl from '../assets/models/chair-desk.glb?url';
-import computerScreenUrl from '../assets/models/computer-screen.glb?url';
-import bedBunkUrl from '../assets/models/bed-bunk.glb?url';
-import bedDoubleUrl from '../assets/models/bed-double.glb?url';
-import tableLampUrl from '../assets/models/table-lamp.glb?url';
 /* v6 hero models (Poly Haven CC0, textures resized to 512 via gltf-transform) */
 import phSofaUrl from '../assets/models/ph-sofa.glb?url';
 import phArmchairUrl from '../assets/models/ph-armchair.glb?url';
@@ -67,13 +48,6 @@ import phSideTableUrl from '../assets/models/ph-side-table.glb?url';
 import phShelvesUrl from '../assets/models/ph-shelves.glb?url';
 import phMirrorUrl from '../assets/models/ph-mirror.glb?url';
 import phDeskLampUrl from '../assets/models/ph-desk-lamp.glb?url';
-import bathtubUrl from '../assets/models/bathtub.glb?url';
-import bathroomSinkUrl from '../assets/models/bathroom-sink.glb?url';
-import bathroomMirrorUrl from '../assets/models/bathroom-mirror.glb?url';
-import bathroomCabinetUrl from '../assets/models/bathroom-cabinet.glb?url';
-import toiletUrl from '../assets/models/toilet.glb?url';
-import washingMachineUrl from '../assets/models/washing-machine.glb?url';
-import doorUrl from '../assets/models/door.glb?url';
 
 /* v8 baked lighting (optional): tools/bake produces src/assets/baked/arch.glb
    (walls/floors/ceiling with a lightmap UV) + lightmap.jpg. If the files are
@@ -690,19 +664,13 @@ export default function House3D(props: House3DProps) {
     /* centered (origin at a corner, front = +Z local), so every       */
     /* template is normalized: bbox bottom-center becomes the origin.  */
     /* ================================================================ */
+    /* v11: every Kenney low-poly model is gone — wardrobes, beds, kitchen run, fridge,
+       bathroom fixtures, shelving, lamps and doors are procedural (houseFurniture.ts).
+       Only the Poly Haven CC0 hero models are still loaded. */
     const MODEL_URLS: Record<string, string> = {
-            bookshelf: bookshelfUrl,       floorLamp: floorLampUrl, ceilingLamp: ceilingLampUrl,
-      kitchenCabinet: kitchenCabinetUrl, kitchenCabinetDrawer: kitchenCabinetDrawerUrl,
-      kitchenCabinetUpper: kitchenCabinetUpperUrl, kitchenSink: kitchenSinkUrl, stove: stoveUrl,
-      rangeHood: rangeHoodUrl, fridge: fridgeUrl, microwave: microwaveUrl, wardrobe: wardrobeUrl,
-      diningTable: diningTableUrl, 
-      rugRound: rugRoundUrl, wallLamp: wallLampUrl,       chairDesk: chairDeskUrl, computerScreen: computerScreenUrl, bedBunk: bedBunkUrl,
-      bedDouble: bedDoubleUrl, tableLamp: tableLampUrl,       phSofa: phSofaUrl, phArmchair: phArmchairUrl, phCoffeeTable: phCoffeeTableUrl,
+      phSofa: phSofaUrl, phArmchair: phArmchairUrl, phCoffeeTable: phCoffeeTableUrl,
       phCeilingLamp: phCeilingLampUrl, phKettle: phKettleUrl, phDiningChair: phDiningChairUrl,
       phNightstand: phNightstandUrl, phVase: phVaseUrl,
-      bathtub: bathtubUrl, bathroomSink: bathroomSinkUrl, bathroomMirror: bathroomMirrorUrl,
-      bathroomCabinet: bathroomCabinetUrl, toilet: toiletUrl, washingMachine: washingMachineUrl,
-      door: doorUrl,
       phPlantTall: phPlantTallUrl, phPlantBig: phPlantBigUrl, phPlantSmall: phPlantSmallUrl, phCabinet: phCabinetUrl, phFrameC: phFrameCUrl, phClock: phClockUrl, phPillows: phPillowsUrl, phDesk: phDeskUrl, phDrawer: phDrawerUrl, phSideTable: phSideTableUrl, phShelves: phShelvesUrl, phMirror: phMirrorUrl, phDeskLamp: phDeskLampUrl,
     };
     interface Template { wrap: THREE.Group; size: THREE.Vector3 }
@@ -819,48 +787,10 @@ export default function House3D(props: House3DProps) {
         tv.position.set(-4.2, tvTop, -4.62);
         scene.add(tv);
       }
-      const tvGroup = new THREE.Group();
-      if (tvGroup.children.length) {
-        // TV screen -> dark glossy "off TV" (was a blank near-white slab).
-        // tv.glb (Kenney televisionModern) is one mesh with 2 primitives:
-        // the body (210 indices, material metalDark) and the screen — a
-        // single flat front quad (6 indices, material metal). Heuristic:
-        // prefer a low-index-count flat quad mesh; fall back to the
-        // largest flat (thin-depth) front-facing mesh in the TV group.
-        const tvMeshes: THREE.Mesh[] = [];
-        tvGroup.traverse((o) => {
-          const m = o as THREE.Mesh;
-          if (m.isMesh) tvMeshes.push(m);
-        });
-        let screenMesh: THREE.Mesh | null =
-          tvMeshes.find((m) => {
-            const idx = m.geometry?.index;
-            return idx != null && idx.count > 0 && idx.count <= 12;
-          }) ?? null;
-        if (!screenMesh) {
-          let bestArea = -1;
-          const sz = new THREE.Vector3();
-          tvMeshes.forEach((m) => {
-            if (!m.geometry) return;
-            m.geometry.computeBoundingBox();
-            if (!m.geometry.boundingBox) return;
-            m.geometry.boundingBox.getSize(sz);
-            const area = sz.x * sz.y; // front plane = XY
-            const thin = Math.min(sz.x, sz.y, sz.z) <= 0.25 * Math.max(sz.x, sz.y);
-            if (thin && area > bestArea) { bestArea = area; screenMesh = m; }
-          });
-        }
-        if (screenMesh) {
-          (screenMesh as THREE.Mesh).material = new THREE.MeshStandardMaterial({
-            color: 0x11151b, roughness: 0.22, metalness: 0.35, emissive: 0x05070a,
-          });
-        }
-      }
       place('phSofa', { x: -4.2, z: -1.4, rotY: Math.PI, s: 1.1, collide: true, fb: [2.0, 0.78, 0.9] });
       place('phCoffeeTable', { x: -4.2, z: -3.35, s: 1.0, collide: true, fb: [1.3, 0.49, 1.3] });
-      [-3.6, -2.7, -1.8].forEach((bz) => {
-        place('bookshelf', { x: -6.17, z: bz, rotY: Math.PI / 2, s: 2.0, collide: bz === -2.7, fb: [0.8, 1.76, 0.5] });
-      });
+      // (v11: shelving is procedural — houseFurniture.libraryShelves; collider of the old middle unit kept)
+      colliders.push({ x0: -6.42, x1: -5.92, z0: -3.1, z1: -2.3 });
       colliders.push({ x0: -6.44, x1: -5.9, z0: -4.05, z1: -1.35 });
       // (v6: the shelves are filled by houseDecor's instanced-book wall —
       // hundreds of individual books + the wooden puzzle box.)
@@ -870,7 +800,6 @@ export default function House3D(props: House3DProps) {
       place('phFrameC', { x: -5.7, z: -4.905, y: 1.45, fitW: 0.85, fb: [0.85, 0.65, 0.03] });
       place('phFrameC', { x: -5.4, z: 0.705, y: 1.5, rotY: Math.PI, fitW: 0.9, fb: [0.9, 0.7, 0.03] });
       place('phFrameC', { x: -1.295, z: -3.6, y: 1.4, rotY: -Math.PI / 2, fitW: 0.7, fb: [0.7, 0.54, 0.03] });
-      place('floorLamp', { x: -2.92, z: -0.72, s: 1.9, fb: [0.23, 1.63, 0.23] });
       const lampGlow = new THREE.Sprite(new THREE.SpriteMaterial({
         map: glowTex, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false,
       }));
@@ -880,31 +809,25 @@ export default function House3D(props: House3DProps) {
 
       /* ---------------- KITCHEN ---------------- */
       // north-wall run, west -> east (fronts face south, rotY 0)
-      place('kitchenCabinet', { x: -0.67, z: -4.47, s: 2.0, collide: true, fb: [0.86, 0.9, 0.9] });
-      place('kitchenCabinet', { x: 0.19, z: -4.47, s: 2.0, fb: [0.86, 0.9, 0.9] });
-      place('kitchenSink', { x: 1.02, z: -4.5, s: 1.85, fb: [0.8, 0.9, 0.83] });
-      place('stove', { x: 1.85, z: -4.47, s: 2.0, fb: [0.86, 0.9, 0.9] });
-      place('kitchenCabinetDrawer', { x: 2.71, z: -4.47, s: 2.0, fb: [0.86, 0.9, 0.9] });
+      // (v11: the whole run is procedural — houseFurniture.kitchenRun. Colliders are the
+      //  exact boxes the old Kenney units produced, so navigation is unchanged.)
+      colliders.push({ x0: -1.1, x1: -0.24, z0: -4.92, z1: -4.02 });
       colliders.push({ x0: -1.12, x1: 3.16, z0: -4.95, z1: -4.0 });
-      place('rangeHood', { x: 1.85, z: -4.64, y: 1.5, s: 2.0, fb: [0.86, 0.8, 0.56] });
-      [-0.67, 0.19, 2.71].forEach((ux) => {
-        place('kitchenCabinetUpper', { x: ux, z: -4.7, y: 1.45, s: 2.0, fb: [0.86, 0.78, 0.44] });
-      });
       // marble slabs on the base cabinets + tiled backsplash
       // (v6: Poly Haven PBR sets — marble_01 counters, interior_tiles backsplash;
       //  the pbrTex helper is hoisted from the bathroom section below)
       const marbleMat = new THREE.MeshStandardMaterial({
-        map: pbrTex(phMarbleDiffUrl, true, 2, 1),
-        normalMap: pbrTex(phMarbleNorUrl, false, 2, 1),
-        roughnessMap: pbrTex(phMarbleRoughUrl, false, 2, 1),
+        map: pbrTex(phMarbleDiffUrl, true, 9, 1),
+        normalMap: pbrTex(phMarbleNorUrl, false, 9, 1),
+        roughnessMap: pbrTex(phMarbleRoughUrl, false, 9, 1),
         roughness: 1.0,
       });
-      [-0.67, 0.19, 2.71].forEach((ux) => {
-        const slab = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.05, 0.94), marbleMat);
-        slab.position.set(ux, 0.925, -4.46);
-        slab.receiveShadow = true;
+      {
+        // one continuous worktop over the whole run (was three separate slabs)
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(4.28, 0.05, 0.94), marbleMat);
+        slab.position.set(1.02, 0.925, -4.46);
         scene.add(slab);
-      });
+      }
       const backsplash = new THREE.Mesh(
         new THREE.PlaneGeometry(4.26, 0.55),
         new THREE.MeshStandardMaterial({
@@ -915,11 +838,10 @@ export default function House3D(props: House3DProps) {
       );
       backsplash.position.set(1.02, 1.17, -4.915);
       scene.add(backsplash);
-      place('microwave', { x: 2.71, z: -4.52, y: 0.95, s: 1.6, fb: [0.46, 0.29, 0.37] });
       place('phKettle', { x: -0.78, z: -4.48, y: 0.95, s: 1.0, rotY: -0.5, fb: [0.32, 0.3, 0.25] });
-      place('fridge', { x: 5.95, z: -4.65, s: 1.9, collide: true, fb: [0.82, 1.75, 0.55] });
-      place('wardrobe', { x: 6.1, z: -2.2, rotY: -Math.PI / 2, s: 2.55, collide: true, fb: [1.0, 2.17, 0.64] }); // pantry
-      place('diningTable', { x: 3.95, z: -2.5, s: 2.1, collide: true, fb: [1.76, 0.7, 0.95] });
+      colliders.push({ x0: 5.5415, x1: 6.3585, z0: -4.9273, z1: -4.3727 }); // fridge
+      colliders.push({ x0: 5.7813, x1: 6.4187, z0: -2.71, z1: -1.69 });     // pantry
+      colliders.push({ x0: 3.0664, x1: 4.8336, z0: -2.9697, z1: -2.0303 }); // dining table
       // chairs tucked in, and the whole set kept clear of the fridge route and
       // the entrance door (v6 sealed the fridge behind the dining set)
       place('phDiningChair', { x: 3.6, z: -3.1, s: 1.0, collide: true, fb: [0.43, 0.97, 0.58] });
@@ -962,21 +884,20 @@ export default function House3D(props: House3DProps) {
       place('phFrameC', { x: 3.5, z: 1.3, y: 1.45, rotY: Math.PI / 2, fitW: 0.46, fb: [0.46, 0.36, 0.03] });
 
       /* ---------------- HALLWAY ---------------- */
-      place('wardrobe', { x: 2.6, z: -0.4, s: 2.55, collide: true, fb: [1.0, 2.17, 0.64] }); // hall closet
+      colliders.push({ x0: 2.09, x1: 3.11, z0: -0.7188, z1: -0.0813 }); // hall closet
       place('phMirror', { x: 0.2, z: 0.705, y: 1.0, rotY: Math.PI, fitH: 0.95, fb: [0.6, 0.95, 0.04] }); // hall mirror
       place('phClock', { x: 2.8, z: -0.895, y: 1.75, rotY: Math.PI, fitH: 0.34, fb: [0.34, 0.34, 0.05] }); // kitchen wall clock
       place('phPlantBig', { x: -0.7, z: -1.35, fitH: 0.75, collide: true, fb: [0.6, 0.75, 0.6] });
       place('phPlantBig', { x: 2.95, z: 4.5, rotY: 1.9, fitH: 0.8, collide: true, fb: [0.6, 0.8, 0.6] });
-      place('wallLamp', { x: 2.9, z: 0.66, y: 1.92, rotY: Math.PI, s: 1.8, fb: [0.41, 0.16, 0.27] });
 
       /* ---------------- BEDROOM1 (kids) ---------------- */
-      place('bedBunk', { x: -5.44, z: 2.9, rotY: Math.PI / 2, s: 1.8, collide: true, fb: [1.96, 1.53, 1.03] });
+      colliders.push({ x0: -6.4255, x1: -4.4545, z0: 2.3861, z1: 3.4139 }); // bunk bed
       place('phDesk', { x: -2.6, z: 1.27, fitH: 0.74, collide: true, fb: [1.05, 0.74, 0.66] });
       place('phDeskLamp', { x: -3.0, z: 1.12, y: 0.74, rotY: 0.6, fitH: 0.5, fb: [0.2, 0.5, 0.3] });
-      place('chairDesk', { x: -2.6, z: 1.98, rotY: Math.PI, s: 1.8, collide: true, fb: [0.59, 1.1, 0.56] });
-      place('computerScreen', { x: -2.62, z: 1.1, y: 0.74, s: 1.6, fb: [0.62, 0.46, 0.16] });
+      colliders.push({ x0: -2.9015, x1: -2.2985, z0: 1.6971, z1: 2.2629 }); // desk chair
       place('phPlantSmall', { x: -2.2, z: 1.15, y: 0.74, s: 1.0, fb: [0.17, 0.27, 0.17] });
-      place('wardrobe', { x: -1.6, z: 3.6, rotY: -Math.PI / 2, s: 2.55, collide: true, fb: [1.0, 2.17, 0.64] });
+      colliders.push({ x0: -1.9188, x1: -1.2813, z0: 3.09, z1: 4.11 }); // wardrobe
+      colliders.push({ x0: -6.42, x1: -5.66, z0: 4.16, z1: 4.92 });     // bean bag (dead-end corner)
       const toyShelf = place('phShelves', { x: -4.6, z: 4.72, rotY: Math.PI / 2, fitH: 1.1, collide: true, fb: [0.3, 1.1, 0.8] }); // toy shelf
       const toyTop = new THREE.Box3().setFromObject(toyShelf).max.y;
       place('phPlantSmall', { x: -4.86, z: 4.72, y: toyTop, s: 1.0, fb: [0.17, 0.27, 0.17] });
@@ -1041,13 +962,11 @@ export default function House3D(props: House3DProps) {
       }
 
       /* ---------------- BEDROOM2 (parents) ---------------- */
-      place('bedDouble', { x: -0.17, z: 3.0, rotY: Math.PI / 2, s: 1.7, collide: true, fb: [1.92, 0.65, 1.63] });
+      colliders.push({ x0: -1.1262, x1: 0.7862, z0: 2.1874, z1: 3.8126 }); // double bed
       place('phNightstand', { x: -0.91, z: 1.75, rotY: Math.PI / 2, s: 1.0, collide: true, fb: [0.57, 0.7, 0.42] });
       place('phNightstand', { x: -0.91, z: 4.25, rotY: Math.PI / 2, s: 1.0, fb: [0.57, 0.7, 0.42] });
-      place('tableLamp', { x: -0.91, z: 1.75, y: 0.7, s: 1.5, fb: [0.23, 0.47, 0.27] });
       place('phDrawer', { x: 1.9, z: 4.6, rotY: Math.PI, fitH: 0.72, collide: true, fb: [1.14, 0.72, 0.6] });
-      place('phPillows', { x: -0.75, z: 3.0, y: 0.62, rotY: Math.PI / 2, fitW: 0.6, fb: [0.6, 0.4, 0.4] });
-      place('wardrobe', { x: 3.0, z: 1.7, rotY: -Math.PI / 2, s: 2.55, collide: true, fb: [1.0, 2.17, 0.64] }); // wardrobe-big
+      colliders.push({ x0: 2.6812, x1: 3.3188, z0: 1.19, z1: 2.21 }); // wardrobe-big
 
       /* the safe (procedural) — default final-target anchor, on the dresser */
       {
@@ -1077,12 +996,18 @@ export default function House3D(props: House3DProps) {
       }
 
       /* ---------------- BATHROOM ---------------- */
-      place('bathtub', { x: 4.25, z: 2.48, s: 1.3, collide: true, fb: [1.73, 0.61, 0.81] });
-      place('bathroomSink', { x: 6.2, z: 3.6, rotY: -Math.PI / 2, s: 1.55, collide: true, fb: [0.45, 0.87, 0.53] });
-      place('bathroomMirror', { x: 6.31, z: 3.6, y: 1.06, rotY: -Math.PI / 2, s: 1.9, fb: [0.1, 0.82, 0.57] });
-      place('bathroomCabinet', { x: 6.3, z: 4.35, y: 1.12, rotY: -Math.PI / 2, s: 1.9, collide: false, fb: [0.25, 0.74, 0.44] });
-      place('toilet', { x: 4.0, z: 4.54, rotY: Math.PI, s: 1.6, collide: true, fb: [0.5, 0.72, 0.77] });
-      place('washingMachine', { x: 5.9, z: 4.61, rotY: Math.PI, s: 1.6, collide: true, fb: [0.62, 0.75, 0.62] });
+      colliders.push({ x0: 3.4765, x1: 5.0235, z0: 2.116, z1: 2.844 });   // bathtub
+      colliders.push({ x0: 5.9752, x1: 6.4248, z0: 3.3365, z1: 3.8635 }); // vanity
+      colliders.push({ x0: 3.75, x1: 4.25, z0: 4.1583, z1: 4.9217 });     // toilet
+      colliders.push({ x0: 5.588, x1: 6.212, z0: 4.298, z1: 4.922 });     // washing machine
+
+      /* ---------------- v11 procedural furniture + dressing + grounding ---------------- */
+      const furnMats = makeFurnitureMaterials();
+      try {
+        buildFurniture(scene, furnMats, glowTex);
+      } catch (err) {
+        console.warn('[House3D] furniture pass failed (visual only)', err);
+      }
 
       /* ---------------- ceiling lamps ---------------- */
       Object.values(ROOM_CENTERS).forEach(([cx, cz]) => {
@@ -1113,47 +1038,22 @@ export default function House3D(props: House3DProps) {
 
       /* ---------------- doors ---------------- */
       const doorRigs: DoorRig[] = [];
-      const doorTexForFallback = makePhotoTexture(PHOTO.door, { mirror: false });
+      const liningKit = new Kit(furnMats);
       const addDoor = (cx: number, cz: number, rotY: number, swing: 1 | -1, aabb: AABB) => {
-        const t = templates.get('door');
-        let node: THREE.Object3D | null = null;
-        if (t) {
-          const g = t.wrap.clone(true) as THREE.Group;
-          g.position.set(cx, 0, cz);
-          g.rotation.y = rotY;
-          g.scale.setScalar(2.05);
-          scene.add(g);
-          node = g.getObjectByName('door') ?? null;
-        }
-        if (!node) {
-          // procedural fallback: frame boxes + pivoting panel (PHOTO.door)
-          const g = new THREE.Group();
-          g.position.set(cx, 0, cz);
-          g.rotation.y = rotY;
-          const frameM = new THREE.MeshStandardMaterial({ color: 0x5c3d21, roughness: 0.8 });
-          [-0.52, 0.52].forEach((fx) => {
-            const post = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.1, 0.12), frameM);
-            post.position.set(fx, 1.05, 0);
-            g.add(post);
-          });
-          const top = new THREE.Mesh(new THREE.BoxGeometry(1.13, 0.09, 0.12), frameM);
-          top.position.set(0, 2.12, 0);
-          g.add(top);
-          const pivot = new THREE.Group();
-          pivot.position.set(-0.475, 0, 0);
-          const panel = new THREE.Mesh(
-            new THREE.BoxGeometry(0.95, 2.04, 0.05),
-            new THREE.MeshStandardMaterial({ map: doorTexForFallback, roughness: 0.5 }),
-          );
-          panel.position.set(0.475, 1.04, 0);
-          panel.castShadow = true;
-          pivot.add(panel);
-          g.add(pivot);
-          scene.add(g);
-          node = pivot;
-        }
-        node.userData.noExport = true; // dynamic: must not bake a shadow
-        doorRigs.push({ node, latch: false, open01: 0, swing, cx, cz, aabb });
+        // v11: procedural two-panel oak leaf on a hinge pivot (2 draw calls per door)
+        const g = new THREE.Group();
+        g.position.set(cx, 0, cz);
+        g.rotation.y = rotY;
+        const pivot = new THREE.Group();
+        pivot.position.set(-0.443, 0, 0);
+        const leaf = new Kit(furnMats, false);
+        doorLeaf(leaf.piece(0, 0), { w: 0.884, h: 2.06, wood: FC.oakDeep, panel: 0xb8905f });
+        pivot.add(leaf.build('door-leaf'));
+        g.add(pivot);
+        scene.add(g);
+        doorLining(liningKit.piece(cx, cz, rotY));
+        pivot.userData.noExport = true; // dynamic: must not bake a shadow
+        doorRigs.push({ node: pivot, latch: false, open01: 0, swing, cx, cz, aabb });
       };
       addDoor(-3.8, 0.8, 0, -1, { x0: -4.28, x1: -3.32, z0: 0.71, z1: 0.89 }); // living<->bedroom1
       addDoor(1.0, 0.8, 0, -1, { x0: 0.52, x1: 1.48, z0: 0.71, z1: 0.89 }); // hallway<->bedroom2
@@ -1161,17 +1061,8 @@ export default function House3D(props: House3DProps) {
       addDoor(5.0, -0.8, Math.PI, 1, { x0: 4.52, x1: 5.48, z0: -0.89, z1: -0.71 }); // kitchen<->entrance
       addDoor(-1.2, 0.0, -Math.PI / 2, -1, { x0: -1.29, x1: -1.11, z0: -0.48, z1: 0.48 }); // living<->hallway
       addDoor(5.6, 2.0, Math.PI, -1, { x0: 5.12, x1: 6.08, z0: 1.91, z1: 2.09 }); // entrance<->bathroom
-      // front door: closed decor on the east wall
-      {
-        const t = templates.get('door');
-        if (t) {
-          const g = t.wrap.clone(true) as THREE.Group;
-          g.position.set(6.4, 0, 0.6);
-          g.rotation.y = -Math.PI / 2;
-          g.scale.setScalar(2.05);
-          scene.add(g);
-        }
-      }
+      scene.add(liningKit.build('door-linings'));
+      // (front door: static leaf built by houseFurniture.buildFurniture)
 
       /* ---------------- v6 modeling uplift (visual only) ----------------
          Architecture trim, bookshelf wall, kitchen/dining dressing and
