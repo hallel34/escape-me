@@ -56,7 +56,7 @@ export function makeFurnitureMaterials(): FurnMats {
     }),
     metal: new THREE.MeshStandardMaterial({ metalness: 0.9, roughness: 0.32, vertexColors: true }),
     ceramic: new THREE.MeshStandardMaterial({ roughness: 0.16, vertexColors: true, envMapIntensity: 2.2 }),
-    gloss: new THREE.MeshStandardMaterial({ roughness: 0.1, metalness: 0.55, vertexColors: true }),
+    gloss: new THREE.MeshStandardMaterial({ roughness: 0.07, metalness: 0.92, vertexColors: true, envMapIntensity: 3.2 }),
     glow: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
     glass: new THREE.MeshStandardMaterial({
       color: 0xdfeeee, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.2,
@@ -350,7 +350,7 @@ export function wardrobe(p: Piece, o: WardrobeOpts): void {
     const lw = dw - 0.005;
     const z = front - 0.001;
     const st = 0.07; // stile / rail width
-    p.box('paint', lw - 0.01, dh - 0.01, 0.01, cx, dy, z - 0.006, { c: o.color, ao: 0.9 });
+    p.box('paint', lw - 0.01, dh - 0.01, 0.01, cx, dy, z - 0.006, { c: o.color, ao: 0.86 });
     p.rbox('paint', st, dh, 0.02, cx - lw / 2 + st / 2, dy, z, { c: o.color, r: 0.004 });
     p.rbox('paint', st, dh, 0.02, cx + lw / 2 - st / 2, dy, z, { c: o.color, r: 0.004 });
     const rw = lw - st * 2 + 0.004;
@@ -672,7 +672,7 @@ export function vanity(p: Piece, w: number, d: number): void {
   // mirror with a warm halo
   p.cyl('glow', 0.335, 0.335, 0.012, 0, 1.52, zb + 0.014, { c: C.bulb, n: 32, rx: Math.PI / 2 });
   p.cyl('metal', 0.31, 0.31, 0.02, 0, 1.52, zb + 0.026, { c: C.black, n: 32, rx: Math.PI / 2 });
-  p.cyl('gloss', 0.298, 0.298, 0.006, 0, 1.52, zb + 0.036, { c: 0xcfdadb, n: 32, rx: Math.PI / 2 });
+  p.cyl('gloss', 0.298, 0.298, 0.006, 0, 1.52, zb + 0.036, { c: 0xe9f0f0, n: 32, rx: Math.PI / 2 });
 }
 
 /** Front-loading washing machine. Footprint w x w, front at +w/2. */
@@ -694,7 +694,7 @@ export function washingMachine(p: Piece, w: number): void {
 export function mirrorCabinet(p: Piece, w: number, h: number, d: number): void {
   p.rbox('paint', w, h, d, 0, h / 2, d / 2, { c: C.white, r: 0.005 });
   [-1, 1].forEach((s) => {
-    p.box('gloss', w / 2 - 0.012, h - 0.02, 0.005, s * w / 4, h / 2, d + 0.003, { c: 0xcfdadb });
+    p.box('gloss', w / 2 - 0.012, h - 0.02, 0.005, s * w / 4, h / 2, d + 0.003, { c: 0xe9f0f0 });
   });
   p.box('paint', 0.004, h - 0.02, 0.006, 0, h / 2, d + 0.003, { c: 0x2a2622 });
 }
@@ -1013,7 +1013,7 @@ export function buildFurniture(scene: THREE.Scene, fm: FurnMats, glowTex: THREE.
   sh.blob(2.95, 4.5, 0.45, 0.45, 0.42);
   wash.wall(3.7, 1.15, -0.717, 0, 1, 1.3, 1.5, 0.2, warm); // console lamp
   // front door: closed leaf in a darker wood on the east wall
-  doorLeaf(kHall.piece(6.395, 0.6 - 0.445, -HALF), { w: 0.89, h: 2.06, wood: C.walnut, panel: C.walnutDark, metal: C.brass });
+  doorLeaf(kHall.piece(6.395, 0.6 - 0.5, -HALF), { w: 1.0, h: 2.06, wood: C.walnut, panel: C.walnutDark, metal: C.brass });
 
   /* ---------------- BEDROOM 1 (kids) ---------------- */
   bunkBed(kB1.piece(-6.425, 2.9, HALF), 1.965, 1.02);
@@ -1042,8 +1042,8 @@ export function buildFurniture(scene: THREE.Scene, fm: FurnMats, glowTex: THREE.
     n.rbox('paint', 0.09, 0.09, 0.09, bx + 0.09, 1.545, 0.1, { c: C.mustard, r: 0.012, ry: 0.4 });
     sh.wall(-2.6, 1.44, 0.883, 0, 1, 1.1, 0.22, 0.3);
     // bean bag in the free corner
-    const bag = softBox(0.72, 0.5, 0.72, 0.24, 4, (v) => { if (v.y > 0) { v.y -= 0.1 * (1 - Math.min(1, Math.hypot(v.x, v.z) / 0.3)); v.z -= 0.05; } else { v.x *= 1.08; v.z *= 1.08; } });
-    kB1.piece(-6.0, 4.5, 0.6).geo('fabric', bag, 0, 0.25, 0, { c: C.blush });
+    const bag = softBox(0.74, 0.52, 0.74, 0.25, 5, (v) => { if (v.y > 0) { v.y -= 0.1 * (1 - Math.min(1, Math.hypot(v.x, v.z) / 0.3)); v.z -= 0.05; } else { v.x *= 1.08; v.z *= 1.08; } });
+    kB1.piece(-6.0, 4.5, 0.6).geo('fabric', bag, 0, 0.27, 0, { c: 0xe9c9ba });
     sh.blob(-6.0, 4.5, 0.6, 0.6, 0.5, 0.14);
   }
 
