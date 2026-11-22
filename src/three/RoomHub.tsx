@@ -66,7 +66,7 @@ export default function RoomHub({ celebrantName, stages, completed, nextIndex, o
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.03;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.domElement.className = 'room-hub-canvas-el';
     mount.appendChild(renderer.domElement);
 
@@ -436,12 +436,12 @@ export default function RoomHub({ celebrantName, stages, completed, nextIndex, o
     // ---- render loop (paused while hidden) ----
     let raf = 0;
     let running = true;
-    const clock = new THREE.Clock();
+    let clockStart = performance.now(); // THREE.Clock is deprecated
 
     const loop = () => {
       if (!running) return;
       raf = requestAnimationFrame(loop);
-      const t = clock.getElapsedTime();
+      const t = ((performance.now() - clockStart) / 1000);
       const now = performance.now();
 
       const idle = now - lastInputAt > 3200;
@@ -492,7 +492,7 @@ export default function RoomHub({ celebrantName, stages, completed, nextIndex, o
     const startLoop = () => {
       if (running) return;
       running = true;
-      clock.start();
+      clockStart = performance.now();
       raf = requestAnimationFrame(loop);
     };
     const stopLoop = () => {

@@ -359,7 +359,10 @@ function route(from, to) { // Dijkstra over the hand-written graph
         const back = await sense();
         const drift = Math.hypot(back.x - at.x, back.z - at.z);
         const after = back.prompt || '';
-        if (!/הושלם/.test(after)) { finish('FAIL', `${where}; code 412 entered, but back in the house the prompt is "${after}" (expected the stage marked done)`); continue; }
+        // The stage must be marked done. The prompt shows it only while the player stands closest to this object
+        // (arrival spots differ by a few cm between runs), so the HUD chip with the stage title is the reliable sign.
+        const hudDone = await page.evaluate(() => [...document.querySelectorAll('.house3d-chip.done')].map((c) => c.getAttribute('title') || ''));
+        if (!/הושלם/.test(after) && !hudDone.some((t) => /מנעול קוד/.test(t))) { finish('FAIL', `${where}; code 412 entered, but back in the house the prompt is "${after}" and no HUD chip is marked done (done chips: ${JSON.stringify(hudDone)})`); continue; }
         finish('PASS', `${where}; prompt "${promptDom}"; code lock opened with 412; back in the house ${f2(drift)} m from the same spot, prompt now "${after}"`);
       } else { // final target: must refuse while stages are open
         if (!/🔒/.test(promptDom)) { finish('FAIL', `${where}; prompt "${promptDom}" does not show the lock although stages are still open`); continue; }

@@ -418,12 +418,12 @@ export default function FlashlightRoom3D({ content, celebrantName, api }: StageP
 
     let raf = 0;
     let running = true;
-    const clock = new THREE.Clock();
+    let clockStart = performance.now(); // THREE.Clock is deprecated
 
     const loop = () => {
       if (!running) return;
       raf = requestAnimationFrame(loop);
-      const t = clock.getElapsedTime();
+      const t = ((performance.now() - clockStart) / 1000);
       const now = performance.now();
 
       beamPoint.lerp(beamTarget, 0.14);
@@ -487,7 +487,7 @@ export default function FlashlightRoom3D({ content, celebrantName, api }: StageP
     const startLoop = () => {
       if (running) return;
       running = true;
-      clock.start();
+      clockStart = performance.now();
       raf = requestAnimationFrame(loop);
     };
     const stopLoop = () => {

@@ -40,6 +40,7 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
     check('upload <= 600x450', info.w <= 600 && info.h <= 450, `${info.w}x${info.h}`);
     check('upload under 30KB', info.bytes <= 30 * 1024, `${(info.bytes / 1024).toFixed(1)}KB (source 2400x1800 PNG)`);
     await toStep(page, 1);
+    page.once('dialog', (d) => d.accept()); // the game still carries the demo name: sharing asks to confirm (v11.1)
     await page.locator('[data-testid=creator-share]').click();
     await page.waitForFunction(() => /הועתק/.test(document.body.innerText), null, { timeout: 15000 });
     link = await page.evaluate(() => navigator.clipboard.readText());
@@ -65,7 +66,7 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
     const banner = await page.locator('[data-testid=app-banner]').first().innerText().catch(() => '');
     const body = await page.locator('body').innerText();
     check(`${name}: Hebrew error banner`, /פגום|לא מכיל משחק/.test(banner), banner.slice(0, 60));
-    check(`${name}: falls back to the demo game`, /נועה \(דוגמה\)/.test(body) && /משחק דוגמה/.test(body));
+    check(`${name}: falls back to the demo game`, /נועה/.test(body) && !/נועה \(דוגמה\)/.test(body) && /משחק דוגמה/.test(body));
   }
 
   /* ---------- 3. validation layer (store.ts) ---------- */
