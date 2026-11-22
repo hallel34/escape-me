@@ -191,3 +191,38 @@ Not done: drag-to-reorder, QR code, `viewport-fit=cover` (safe-area inset has no
 warning kept); `npm run test:e2e` 58 PASS; session-refresh, family-tree, demo2d (51) PASS; verify-v9, verify-v91
 PASS; look-test PASS; independent-regression.v10.1 5/5; nav3d 7/7 legs, 42.5 m, no stuck events.
 **Not tested:** physical phones, screen reader, desktop width, texture memory / FPS on low-end phones.
+
+---
+
+## v11.1 — fixes after three independent QA reports on v11 (branch `v11.1-qa-fixes`, 2026-11-22)
+
+Four engineers worked on disjoint files; the lead then ran everything on a quiet machine.
+
+| Area | Fix | Main files |
+|---|---|---|
+| Code keypad | LTR layout 1 2 3 / 4 5 6 / 7 8 9 / ⌫ 0; wrong code → shake, red, message, vibration, −15 once | `InRoomPuzzle.tsx` |
+| Family tree | visible feedback for wrong/occupied slot; neutral wording | `FamilyTree.tsx` |
+| Flashlight | beam ~27 % of width, pick only inside the beam, decoy / dark-tap penalties, a wrong object locks after its first penalty (2D + 3D) | `FlashlightObjects.tsx`, `FlashlightRoom3D.tsx` |
+| Scores | signed numbers in `<bdi dir=ltr>`; stage score floored at 0 in the HUD; header "הושלמו X/5"; intro scoring text made accurate; in-room titles by puzzle kind; "(דוגמה)" hidden during play; neutral final wording; 44 px chips, one-line hint button | `Player.tsx`, `ui.tsx`, `HouseList2D.tsx` |
+| Director | empty name blocked (inline error); demo name → visible warning + share confirm; one shared status function for steps 4 and 5; file:// warning + JSON export primary; link recipients no longer see the big director button; `hashchange` reloads a `#g=` link | `Creator.tsx`, `validation.ts`, `Home.tsx`, `App.tsx` |
+| Race | signs no longer overlap (lanes ±3.55, signs 3.2 wide, 3-line labels, narrower FOV in portrait); car waits for the first input; "מצב פשוט" button → tap version | `LifeOrderRace.tsx`, `LifeOrder.tsx` |
+| Size | single file 19.8 → 9.84 MB: meshopt+webp GLBs (props simplified, car at 50 % triangles), WebP for large JPEGs, repeated CSS images hoisted to custom properties, tiles to WebP, self-hosted Heebo/Frank Ruhl woff2 (no external requests). Tools: `tools/optimize-*.{mjs,sh}` (run only on ORIGINAL GLBs). Headroom under 10 MB is only ~160 KB | `vite.single.config.ts`, `src/assets/**` |
+| Three.js | `Clock` → `Timer`/performance.now, `PCFSoftShadowMap` → `PCFShadowMap` everywhere; no deprecation warnings | `three/*` |
+
+**Share-link claim (third QA, "D1: link plays default stage content"):** NOT reproduced — with an uploaded
+image + edited caption/hint/instructions copied via the real share button and opened in a fresh context,
+dev server and single file via file://, the player showed the creator's content. New `tests/sharelink.e2e.cjs`
+guards it. Likely cause of their observation (unconfirmed): pasting a link into an already-open tab; now handled.
+
+**Tests (final tree, 2026-11-22):** tsc clean; lint 0 errors; `npm test` 45/45; `npm run test:e2e` 60 PASS;
+demo2d 51; playux 34; race 14; director2 all; sharelink all; family-tree all; session-refresh 35;
+verify-v9 45 / verify-v91 all; independent-regression.v10.1 5/5; look-test pass; nav3d 7/7 (41.9 m, no stuck).
+Test lines changed along the way: demo2d intro/final texts, nav3d bookshelf title + HUD-chip check,
+e2e [2]/[13]/getByRole('חיפוש יסודי'), verify-v9 (share confirm dialog, demo name now stripped on home).
+
+**Not tested / open:** physical phones (touch feel, FPS, memory — the 3 fps figures are software GL), screen
+reader, desktop width, file:// warning path (tests run over http), car look after 50 % simplification
+(seen in race screenshots, no obvious issue), tilt steering. Not done (owner decisions): service worker /
+offline, QR code, re-bake of the lightmap for the new furniture, penalty sizes differ per stage (−15/−20/−10),
+compass shows "מוכן ✓" without a sensor, a finished game cannot re-open its end screen. About 63 unused
+Kenney GLBs and 3 textures remain in `src/assets` (never bundled; safe to delete).
