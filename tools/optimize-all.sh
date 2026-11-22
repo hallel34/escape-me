@@ -14,6 +14,6 @@ run 0.5 $M/ph-cabinet.glb
 small 0.5 $M/ph-vase.glb $M/ph-plant-small.glb
 run 0.7 $M/ph-armchair.glb
 small 0.7 $M/ph-pillows.glb $M/ph-desk-lamp.glb $M/ph-ceiling-lamp.glb
-small 0 $M/ph-clock.glb $M/ph-frame-c.glb
+run 0 $M/ph-clock.glb $M/ph-frame-c.glb
 run 0   $M/ph-coffee-table.glb $M/ph-desk.glb $M/ph-drawer.glb $M/ph-nightstand.glb $M/ph-shelves.glb $M/ph-side-table.glb $M/ph-sofa.glb
 run 0.5 src/assets/car.glb

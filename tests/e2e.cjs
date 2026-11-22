@@ -227,7 +227,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     const solve = [
       async () => p.locator('[data-option="0"]').click(),
       async () => { for (const d of '4821') await p.locator(`.inroom-key[data-key="${d}"]`).click(); },
-      async () => p.getByText('חיפוש יסודי').click(),
+      async () => p.getByRole('button', { name: /חיפוש יסודי/ }).click(),
       async () => p.locator('[data-option="2"]').click(),
       async () => { for (const d of '412') await p.locator(`.inroom-key[data-key="${d}"]`).click(); },
     ];

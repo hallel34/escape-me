@@ -70,7 +70,7 @@ const record = (name, ok, evidence) => {
       return { errors: checkReadiness(c).errors, accepted: parseGame(c).ok, url: `${location.origin}/#g=${encodeConfig(c)}` };
     }, variant);
     await page.goto(info.url);
-    await page.reload(); // hash-only navigation does not remount the app
+    await page.waitForTimeout(1500); await page.waitForSelector('.home-title'); // v11.1: the app reloads itself on a pasted #g= link
     if (!info.accepted) {
       const banner = await page.locator('[data-testid=app-banner]').first().innerText({ timeout: 15000 }).catch(() => '');
       const body = await page.locator('body').innerText();

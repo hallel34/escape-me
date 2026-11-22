@@ -37,8 +37,8 @@ function dedupeCssDataUris(): Plugin {
 
 
 /**
- * Single-file only: re-encode embedded JPEG data URIs (>= 60 KB) as WebP (max width 1280, q88; the
- * baked 2048px lightmap is a smooth gradient and keeps q92) and keep the result only if it is >= 15 % smaller.
+ * Single-file only: re-encode embedded JPEG data URIs (>= 60 KB) as WebP (max width 1280, q82; the
+ * baked 2048px lightmap is not resized and uses q92) and keep the result only if it is >= 10 % smaller.
  * Source files stay .jpg, so CSS/JS references and the baked lightmap pipeline are untouched; every
  * current phone browser decodes WebP, and GL textures are decoded the same way as JPEG ones.
  * Runs before the dedupe pass so identical images stay identical.
@@ -57,9 +57,9 @@ function webpifyJpegDataUris(): Plugin {
           const buf = Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64')
           const img = sharp(buf)
           const meta = await img.metadata()
-          const q = (meta.width ?? 0) >= 2000 ? 92 : 88
-          const out = await img.resize({ width: 1280, withoutEnlargement: true }).webp({ quality: q, effort: 6 }).toBuffer()
-          if (out.length < buf.length * 0.85) html = html.split(uri).join('data:image/webp;base64,' + out.toString('base64'))
+          const lightmap = (meta.width ?? 0) >= 2000 // baked UV1 lightmap: never resize, higher quality
+          const out = await (lightmap ? img : img.resize({ width: 1280, withoutEnlargement: true })).webp({ quality: lightmap ? 92 : 82, effort: 6 }).toBuffer()
+          if (out.length < buf.length * 0.9) html = html.split(uri).join('data:image/webp;base64,' + out.toString('base64'))
         }
         file.source = html
       }

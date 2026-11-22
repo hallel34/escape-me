@@ -64,7 +64,7 @@ const record = (name, ok, evidence) => {
       return { errors: checkReadiness(c).errors, accepted: parseGame(c).ok, url: `${location.origin}/#g=${encodeConfig(c)}` };
     }, variant);
     await page.goto(info.url);
-    await page.reload(); // hash-only navigation does not remount the app
+    await page.waitForTimeout(1500); await page.waitForSelector('.home-title'); // v11.1: the app reloads itself on a pasted #g= link
     await start();
     await page.getByRole('button', { name: /תמונת המשפחה/ }).click();
     await page.locator('.ft-chip').filter({ hasText: /^דוד$/ }).first().click();

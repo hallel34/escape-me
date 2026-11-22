@@ -46,7 +46,7 @@ const HINT = 'רמז מיוחד של שרית';
   await c.locator('[data-stage=family-tree]').getByLabel(/הוראות לשחקנים/).fill(TREE_TEXT);
   await c.waitForTimeout(900); // autosave
   const stored = await c.evaluate(() => JSON.parse(localStorage.getItem('escapeme.draft.v2') || 'null')?.config?.contents?.['photo-puzzle']);
-  check('creator: the edits are in the saved draft', stored?.caption === CAPTION && stored?.hints?.[0] === HINT && /^data:image\//.test(stored?.imageUrl || '') && !/%3Csvg/.test(stored.imageUrl.slice(0, 40)));
+  check('creator: the edits are in the saved draft', stored?.caption === CAPTION && stored?.hints?.[0] === HINT && (stored?.imageUrl || '').startsWith('data:image/') && !stored.imageUrl.startsWith('data:image/svg'));
   await next(c);
   await c.waitForSelector('[data-testid=creator-share]');
   await c.locator('[data-testid=creator-share]').click();
