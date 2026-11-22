@@ -33,8 +33,8 @@ import carModelUrl from '../assets/car.glb?url';
 
 const CAR_Z = 2.4;
 const CRUISE = 22;
-const READ_SPEED = 12; // the car eases down while the next gate's signs are readable
-const READ_ZONE = 52;  // ...within this distance ahead of the car
+const READ_SPEED = 11; // the car eases down while the next gate's signs are readable
+const READ_ZONE = 70;  // ...within this distance ahead of the car
 const GATE_HALF = 1.55; // half the clear opening between a gate's posts
 const BANNER_W = 3.2;
 const BANNER_H = 2.6;
@@ -47,6 +47,14 @@ const LANE_SETS: Record<number, number[]> = {
   2: [-2.2, 2.2],
   3: [-3.55, 0, 3.55],
 };
+
+/** Base vertical FOV. Portrait phones get a narrow FOV (about 17 degrees of half-width) so the three
+ *  signs stay big enough to read from far away; wide screens keep the cinematic 62. */
+function baseFov(aspect: number): number {
+  const deg = (2 * Math.atan(0.3 / Math.max(0.3, aspect)) * 180) / Math.PI;
+  const fov = Math.max(22, Math.min(62, deg));
+  return aspect <= 2 ? fov : fov + Math.min(1, aspect - 2) * (62 - fov);
+}
 
 /* ---------------- audio: tiny WebAudio synth ---------------- */
 
@@ -486,7 +494,7 @@ export default function LifeOrderRace({ content, celebrantName, api, onSimpleMod
     scene.background = skyTex;
     scene.fog = new THREE.Fog(0xf2a05c, 62, 300);
 
-    const camera = new THREE.PerspectiveCamera(62, width / height, 0.1, 420);
+    const camera = new THREE.PerspectiveCamera(baseFov(width / height), width / height, 0.1, 420);
     camera.position.set(0, 3.55, 8.8);
 
     /* selective bloom: a high threshold means only true highlights (lamp
@@ -927,6 +935,7 @@ export default function LifeOrderRace({ content, celebrantName, api, onSimpleMod
       const w = mount.clientWidth || width;
       const h = mount.clientHeight || height;
       camera.aspect = w / h;
+      camera.fov = baseFov(w / h);
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
       composer?.setSize(w, h);
@@ -1087,7 +1096,7 @@ export default function LifeOrderRace({ content, celebrantName, api, onSimpleMod
       const shY = shakeAmp ? (Math.random() - 0.5) * 2 * shakeAmp * 0.7 : 0;
       camera.position.set(G.carX * 0.45 + shX, 3.55 + (reduceMotion ? 0 : Math.sin(t * 1.25) * 0.05) + shY, 8.8);
       camera.lookAt(G.carX * 0.62, 1.05, -9);
-      const fovT = 62 + (reduceMotion ? 2 : 9) * Math.min(1, speedNorm);
+      const fovT = baseFov(camera.aspect) + (reduceMotion ? 1 : 5) * Math.min(1, speedNorm);
       if (Math.abs(camera.fov - fovT) > 0.05) {
         camera.fov += (fovT - camera.fov) * Math.min(1, dt * 5);
         camera.updateProjectionMatrix();
@@ -1229,7 +1238,7 @@ export default function LifeOrderRace({ content, celebrantName, api, onSimpleMod
           <div className="race-speed" aria-hidden="true">🚗 {hudSpeed} קמ״ש</div>
         </div>
 
-        <p className="muted" style={{ margin: '10px 0 0' }}>
+        <p className="muted race-footnote" style={{ margin: '10px 0 0' }}>
           קראו את השלטים מעל השערים — ובחרו בכל פעם את התחנה הבאה בסיפור. טעות = התנגשות ומנסים שוב את אותה תחנה 💥
         </p>
       </div>

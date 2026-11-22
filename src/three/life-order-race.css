@@ -1,7 +1,7 @@
 /* LifeOrderRace — golden-hour 3D highway race (v3 flagship stage) */
 .race3d {
   position: relative;
-  height: clamp(340px, 62vh, 520px);
+  height: clamp(250px, 62vh, 520px);
   margin-top: 12px;
   border-radius: 16px;
   overflow: hidden;
@@ -167,3 +167,8 @@
 .race-hint-hand { font-size: 26px; }
 @keyframes raceHint { from { transform: scale(1); } to { transform: scale(1.05); } }
 @media (prefers-reduced-motion: reduce) { .race-hint { animation: none; } }
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .race-footnote { display: none; }
+  .race-hint { bottom: 48px; padding: 8px 12px; font-size: 16px; }
+}
