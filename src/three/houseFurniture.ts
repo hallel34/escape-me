@@ -1042,8 +1042,13 @@ export function buildFurniture(scene: THREE.Scene, fm: FurnMats, glowTex: THREE.
     n.rbox('paint', 0.09, 0.09, 0.09, bx + 0.09, 1.545, 0.1, { c: C.mustard, r: 0.012, ry: 0.4 });
     sh.wall(-2.6, 1.44, 0.883, 0, 1, 1.1, 0.22, 0.3);
     // bean bag in the free corner
-    const bag = softBox(0.74, 0.52, 0.74, 0.25, 5, (v) => { if (v.y > 0) { v.y -= 0.1 * (1 - Math.min(1, Math.hypot(v.x, v.z) / 0.3)); v.z -= 0.05; } else { v.x *= 1.08; v.z *= 1.08; } });
-    kB1.piece(-6.0, 4.5, 0.6).geo('fabric', bag, 0, 0.27, 0, { c: 0xe9c9ba });
+    const bp = kB1.piece(-6.0, 4.5, 0.6);
+    const seatG = new THREE.SphereGeometry(0.37, 18, 12);
+    seatG.scale(1, 0.58, 1);
+    bp.geo('fabric', seatG, 0, 0.2, 0.03, { c: 0xe9c9ba });
+    const backG = new THREE.SphereGeometry(0.27, 16, 10);
+    backG.scale(1.15, 0.95, 0.8);
+    bp.geo('fabric', backG, 0, 0.36, -0.17, { c: 0xe9c9ba });
     sh.blob(-6.0, 4.5, 0.6, 0.6, 0.5, 0.14);
   }
 
