@@ -26,6 +26,8 @@ export function Player({ content, api }: StagePlayerProps<TargetShootingContent>
 
   const idRef = useRef(0);
   const finishedRef = useRef(false);
+  const hitsRef = useRef(0);
+  const [noHits, setNoHits] = useState(false); // a round with no correct hit is not a solved stage: offer another try
   const spawnRef = useRef<number | null>(null);
   const countRef = useRef<number | null>(null);
   const timersRef = useRef<number[]>([]);
@@ -77,7 +79,13 @@ export function Player({ content, api }: StagePlayerProps<TargetShootingContent>
     if (spawnRef.current) { window.clearInterval(spawnRef.current); spawnRef.current = null; }
     if (countRef.current) { window.clearInterval(countRef.current); countRef.current = null; }
     setTargets([]);
+    if (hitsRef.current === 0) { setNoHits(true); return; } // waiting out the clock does not solve the challenge
     later(() => { if (!finishedRef.current) { finishedRef.current = true; api.finish(); } }, 700);
+  };
+
+  const retry = () => {
+    endedRef.current = false; hitsRef.current = 0;
+    setNoHits(false); setEnded(false); setStarted(false); setHits(0); setTimeLeft(ROUND_S); setTargets([]);
   };
 
   const start = () => {
@@ -103,6 +111,7 @@ export function Player({ content, api }: StagePlayerProps<TargetShootingContent>
     if (item.isCorrect) {
       api.addPoints(30);
       api.feedback('good');
+      hitsRef.current += 1;
       setHits((h) => h + 1);
       setTargets((cur) => cur.map((t) => (t.id === item.id ? { ...t, hit: true } : t)));
       later(() => setTargets((cur) => cur.filter((t) => t.id !== item.id)), 280);
@@ -145,7 +154,16 @@ export function Player({ content, api }: StagePlayerProps<TargetShootingContent>
           </div>
         )}
 
-        {ended && (
+        {ended && noHits && (
+          <div className="target-start-overlay pop-in" data-testid="target-nohits">
+            <div style={{ fontSize: 56 }}>⏰</div>
+            <h3 style={{ color: '#FFF6E9', margin: 0, fontSize: 24, fontWeight: 900 }}>נגמר הזמן — עוד לא פגעתם במטרה נכונה</h3>
+            <p style={{ color: 'rgba(255,246,233,.9)', margin: 0, fontWeight: 700 }}>הקישו רק על השאיפות האמיתיות, וזהרו מהמסיחים.</p>
+            <button type="button" className="btn btn-coral btn-big" style={{ maxWidth: 320 }} data-testid="target-retry" onClick={retry}>🔁 עוד ניסיון</button>
+          </div>
+        )}
+
+        {ended && !noHits && (
           <div className="target-start-overlay pop-in">
             <div style={{ fontSize: 56 }}>⏰</div>
             <h3 style={{ color: '#FFF6E9', margin: 0, fontSize: 26, fontWeight: 900 }}>נגמר הזמן!</h3>

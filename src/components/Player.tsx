@@ -444,6 +444,12 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
           <div style={{ height: 6 }} />
           <button type="button" className="btn btn-coral btn-big" onClick={() => { void startGame(true); }}>התחל משחק ▶</button>
           <div style={{ height: 8 }} />
+          {webglOk ? (
+            <>
+              <button type="button" className="btn btn-teal" style={{ width: '100%' }} data-testid="start-list-mode" onClick={() => { setPrefer2D(true); void startGame(true); }}>📋 התחל בתצוגת רשימה (מהירה וקלה למכשיר חלש)</button>
+              <div style={{ height: 8 }} />
+            </>
+          ) : null}
           <button type="button" className="btn btn-ghost" style={{ color: 'var(--wood-dark)', boxShadow: 'inset 0 0 0 2px var(--wood)', width: '100%' }} onClick={() => setPhase('intro')}>← חזרה</button>
         </div>
       </div>

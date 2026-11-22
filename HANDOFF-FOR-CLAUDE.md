@@ -234,3 +234,14 @@ Kenney GLBs and 3 textures remain in `src/assets` (never bundled; safe to delete
 - **Object from the next room offered through a wall:** in the kitchen at the hallway door the prompt offered "עץ משפחתי" (the picture is in
   the hallway). Prompts for stages, pickups and the final target now require the player to be in that object's room, or inside a doorway
   (< 0.6 m from a door centre). New test `tests/prompt-rooms.e2e.cjs` (kitchen side: not offered; hallway: offered). nav3d 7/7, e2e 60 PASS, unit 45/45.
+
+### v11.3 — fixes from the fourth QA review (2026-11-22, same branch)
+- **F01 runner:** the start button said "30 שניות" while the timer ran 50; the label now uses `DURATION_S`.
+- **F02 target shooting:** a round with zero correct hits no longer completes the stage; it shows "עוד ניסיון" (retry); penalties stay.
+- **Suggestion taken:** the permissions/start screen now has "📋 התחל בתצוגת רשימה" so weak devices can skip the 3D load.
+- New test `tests/optional-stages.e2e.cjs` (imports a game with both optional stages via the app's own parser: duration label = timer, idle
+  round not solved, retry offered, start-in-list-mode).
+- **F03/F04/F05:** no code change — sample-content warnings + share confirmation already exist; file:// vs hosted link and emoji
+  rendering (QA's Linux Chrome has no emoji font) need a real-phone / hosted check.
+- The QA reviewer did NOT reproduce the earlier "share link loses custom content" claim either.
+- Tests: unit 45/45, e2e 60 PASS, demo2d 51, playux 34, director2 / sharelink / family-tree / session-refresh pass, optional-stages pass.

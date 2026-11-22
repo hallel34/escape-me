@@ -221,7 +221,7 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<Hobbies
             <div className="hr-overlay-emoji floaty">🏃‍♀️</div>
             <p className="hr-overlay-title">רצים עם {celebrantName}!</p>
             <p className="hr-overlay-text">הזיזו את הסל עם החצים ◀ ▶ או בהחלקה, ותפסו רק את התחביבים האמיתיים שלה. תחביב נכון = ‎+20‎, טעות = ‎−15‎.</p>
-            <button type="button" className="btn btn-coral btn-big" style={{ maxWidth: 300 }} onClick={start}>🏃 התחל — 30 שניות!</button>
+            <button type="button" className="btn btn-coral btn-big" style={{ maxWidth: 300 }} onClick={start}>🏃 התחל — {DURATION_S} שניות!</button>
           </div>
         ) : null}
 
