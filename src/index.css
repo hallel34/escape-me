@@ -83,6 +83,24 @@
  *   --gold #D9A441, --ink #33231A, --radius 18px
  */
 
+/* Self-hosted fonts (single-file build must not need fonts.googleapis.com).
+   Heebo (c) The Heebo Project Authors, Frank Ruhl Libre (c) The Frank Ruhl Libre Project Authors;
+   both SIL Open Font License 1.1. Variable-weight woff2, Hebrew + Latin subsets only,
+   from the @fontsource-variable/heebo and @fontsource-variable/frank-ruhl-libre npm packages. */
+@font-face { font-family: 'Heebo'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url('./assets/fonts/heebo-hebrew-wght-normal.woff2') format('woff2');
+  unicode-range: U+0307-0308,U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F; }
+@font-face { font-family: 'Heebo'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url('./assets/fonts/heebo-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Frank Ruhl Libre'; font-style: normal; font-display: swap; font-weight: 300 900;
+  src: url('./assets/fonts/frank-ruhl-libre-hebrew-wght-normal.woff2') format('woff2');
+  unicode-range: U+0307-0308,U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F; }
+@font-face { font-family: 'Frank Ruhl Libre'; font-style: normal; font-display: swap; font-weight: 300 900;
+  src: url('./assets/fonts/frank-ruhl-libre-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+
+
 :root {
   --bg: #2A1E17;
   --paper: #FFF6E9;

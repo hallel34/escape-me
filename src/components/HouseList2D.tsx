@@ -8,6 +8,9 @@ export interface HouseListSpot {
   stageIndex: number;
   type: StageType;
   done: boolean;
+  /** display name / emoji of the stage as played here (an in-room puzzle is named after its kind) */
+  title?: string;
+  emoji?: string;
 }
 
 /**
@@ -55,7 +58,7 @@ export default function HouseList2D({
           const key = `${room.id}:${hs.id}`;
           const spot = spotByKey.get(key);
           if (spot) {
-            const meta = STAGE_META[spot.type];
+            const meta = { title: spot.title ?? STAGE_META[spot.type].title, emoji: spot.emoji ?? STAGE_META[spot.type].emoji };
             entries.push(
               <button
                 key={key}
@@ -112,6 +115,7 @@ export default function HouseList2D({
                   <strong>{ft.label}</strong>
                   <div className="muted">{finalLockedReason ? finalLockedReason.replace(`🔒 ${ft.label} `, '') : 'הכול מוכן — פתחו את היעד!'}</div>
                 </span>
+                {!finalLockedReason && <span>✨</span>}
               </button>,
             );
           }

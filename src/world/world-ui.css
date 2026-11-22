@@ -138,3 +138,6 @@
   .inroom-searching { animation: none; }
 }
 .signed-num { unicode-bidi: isolate; direction: ltr; }
+
+/* the hint button stays on ONE line (it used to wrap at 412px); the neighbouring button gives way */
+.hint-btn { white-space: nowrap; flex: 0 0 auto; padding-inline: 14px; min-height: 48px; }

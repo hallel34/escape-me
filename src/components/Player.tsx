@@ -3,12 +3,12 @@ import confetti from 'canvas-confetti';
 import type { GameConfig, StageApi, StageContent, StageResult, StageType } from '../types';
 import { PAR_SECONDS } from '../types';
 import { STAGE_META } from '../stages/registry';
-import { Clapper, ScreenTitle } from './ui';
+import { Clapper, ScreenTitle, Signed, signed } from './ui';
 import HouseList2D from './HouseList2D';
 import InRoomPuzzle from './InRoomPuzzle';
 import { SAVE_ERROR_TEXT, clearSession, defaultWorld, gameId, loadSession, saveSession } from '../store';
 import type { SessionState, StageCarry } from '../store';
-import { deepFill } from '../validation';
+import { deepFill, displayName } from '../validation';
 import { hotspotDef, roomLabel } from '../world/catalog';
 import { buzz, exitFullscreen, feedbackBuzz, needsOrientationPermission, probeCamera, releaseWakeLock, requestOrientationPermission, requestWakeLock, tryFullscreen } from '../lib/device';
 import { isWebGLAvailable } from '../lib/webgl';
@@ -20,6 +20,19 @@ const House3D = lazy(() => import('../three/House3D'));
 
 type Phase = 'intro' | 'permissions' | 'house' | 'playing' | 'inroom' | 'stage-done' | 'final';
 type PermStatus = 'unknown' | 'ok' | 'warn';
+
+/* Scoring, per stage (see api.finish): score = max(0, 200 + speed bonus (0..100) + points earned in the stage - 50 * hints).
+   Points earned / lost inside a stage, by type:
+   - code lock (in-room): +40 solve, -15 per wrong full code        - riddle (in-room): +40 solve, -10 per wrong option
+   - search (in-room): +40                                           - family-tree: +10 per placement, -15 per wrong placement
+   - flashlight-objects: +30 per find, -20 per decoy, -10 per object tapped in the dark (once each)
+   - photo-puzzle: +40 colour mission (other stages have their own +/- values, see the stage files).
+   The stage score is floored at 0; the run total is the sum of stage scores. */
+const KIND_TITLE = {
+  code: { emoji: '🔢', title: 'מנעול קוד' },
+  riddle: { emoji: '❓', title: 'חידה בחדר' },
+  search: { emoji: '🔍', title: 'חיפוש יסודי' },
+} as const;
 
 function fmt(sec: number): string {
   const m = Math.floor(sec / 60); const s = sec % 60;
@@ -47,6 +60,8 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
   const [hintsUsed, setHintsUsed] = useState(0);
   const [shownHint, setShownHint] = useState<string | null>(null);
   const [stagePoints, setStagePoints] = useState(0);
+  /** sum of the mistakes (negative points) of the open stage, shown as its own chip */
+  const [penaltyShown, setPenaltyShown] = useState(0);
   const [runId, setRunId] = useState(0);
   const [lastResult, setLastResult] = useState<StageResult | null>(null);
   const [lastGranted, setLastGranted] = useState<string | null>(null);
@@ -87,6 +102,15 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     () => deepFill(config.world ?? defaultWorld(config.celebrantName, config.stageOrder), config.celebrantName),
     [config],
   );
+
+  /** every user-visible celebrant name goes through this: the demo's "(דוגמה)" marker never shows during play */
+  const celeb = displayName(config.celebrantName);
+  /** what a stage is called while playing: an in-room puzzle is named after its kind, not after the stage type */
+  const stageLabel = useCallback((t: StageType): { emoji: string; title: string } => {
+    const pl = world.placements[t];
+    if (pl?.mode === 'inroom' && pl.inRoom) return KIND_TITLE[pl.inRoom.kind] ?? { emoji: STAGE_META[t].emoji, title: STAGE_META[t].title };
+    return { emoji: STAGE_META[t].emoji, title: STAGE_META[t].title };
+  }, [world]);
 
   const type = config.stageOrder[stageIdx];
   const meta = STAGE_META[type];
@@ -205,7 +229,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
 
   const resetStage = useCallback(() => {
     pointsRef.current = 0; penaltyRef.current = 0; hintsRef.current = 0; elapsedRef.current = 0; finishedRef.current = false;
-    setStagePoints(0); setHintsUsed(0); setElapsed(0); setShownHint(null);
+    setStagePoints(0); setPenaltyShown(0); setHintsUsed(0); setElapsed(0); setShownHint(null);
     setLastGranted(null);
   }, []);
 
@@ -238,7 +262,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     const c = carryRef.current[t];
     if (c) {
       pointsRef.current = c.points; penaltyRef.current = c.points; hintsRef.current = c.hintsUsed; elapsedRef.current = c.seconds;
-      setStagePoints(c.points); setHintsUsed(c.hintsUsed); setElapsed(c.seconds);
+      setStagePoints(c.points); setPenaltyShown(Math.min(0, c.points)); setHintsUsed(c.hintsUsed); setElapsed(c.seconds);
       carryRef.current = { ...carryRef.current, [t]: { ...c, attempts: c.attempts + 1 } };
     }
     activeStageRef.current = t;
@@ -266,7 +290,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     addPoints: (n: number) => {
       pointsRef.current += n; setStagePoints(pointsRef.current);
       // a penalty is stored at once; a bonus is never banked, so it cannot be earned twice
-      if (n < 0) { penaltyRef.current += n; persistNow(); }
+      if (n < 0) { penaltyRef.current += n; setPenaltyShown(penaltyRef.current); persistNow(); }
     },
     feedback: (kind: 'good' | 'bad') => { feedbackBuzz(kind); },
     finish: () => {
@@ -285,7 +309,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
       activeStageRef.current = null;
       const grant = world.placements[t]?.givesItem;
       if (grant) {
-        const note = `קיבלתם את הפריט הזה כשסיימתם את השלב "${STAGE_META[t].title}".`;
+        const note = `קיבלתם את הפריט הזה כשסיימתם את השלב "${stageLabel(t).title}".`;
         setInventory((prev) => (prev.includes(grant) ? prev : [...prev, grant]));
         setLastGranted(grant);
         setItemNotes((prev) => ({ ...prev, [grant]: prev[grant] ?? note }));
@@ -295,7 +319,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
       flushSession(); // the result replaces the carry in one write
       setPhase('stage-done');
     },
-  }), [config.stageOrder, world, persistNow, flushSession]);
+  }), [config.stageOrder, world, persistNow, flushSession, stageLabel]);
 
   useEffect(() => { stageIdxRef.current = stageIdx; }, [stageIdx]);
 
@@ -356,7 +380,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     return (
       <div className="screen-enter" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <Clapper />
-        <ScreenTitle emoji="🎬" title={`המשחק של ${config.celebrantName}`} subtitle="תיבת בריחה דיגיטלית · הרפתקה בבית" />
+        <ScreenTitle emoji="🎬" title={`המשחק של ${celeb}`} subtitle="תיבת בריחה דיגיטלית · הרפתקה בבית" />
         <div className="card" style={{ border: '2.5px solid var(--gold)' }}>
           <h2 className="section-title">🎯 המטרה</h2>
           <p style={{ fontWeight: 700, lineHeight: 1.55, margin: 0 }}>{world.goal}</p>
@@ -369,10 +393,8 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
           <p>🔐 <strong>היעד הסופי נעול</strong> עד שתסיימו את כל השלבים ותאספו את מה שצריך.</p>
           <hr className="divider" />
           <h3 className="section-title">איך מנקדים?</h3>
-          <p>⭐ <strong>200 נק׳ בסיס</strong> לכל שלב שמסיימים.</p>
-          <p>⚡ <strong>בונוס מהירות</strong> — ככל שמסיימים מהר יותר, מקבלים יותר (עד +100).</p>
-          <p>❌ <strong>טעות מורידה</strong> נקודות בתוך השלב.</p>
-          <p>💡 <strong>רמז עולה 50 נק׳</strong> — השתמשו בחוכמה!</p>
+          <p>⭐ <strong>בסיס 200 לכל שלב</strong>, בונוס מהירות (עד 100) ובונוסים על משימות בתוך השלב.</p>
+          <p>❌ <strong>טעויות ורמזים מורידים נקודות</strong> (רמז עולה 50) — השתמשו בחוכמה!</p>
           <div style={{ height: 8 }} />
           {resumable ? (
             <>
@@ -431,7 +453,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
   if (phase === 'house') {
     const spots = config.stageOrder.map((t, i) => {
       const p = world.placements[t];
-      const m = STAGE_META[t];
+      const m = stageLabel(t);
       return {
         stageIndex: i, type: t, title: m.title, emoji: m.emoji,
         room: p?.room ?? 'living', hotspot: p?.hotspot ?? 'sofa',
@@ -450,7 +472,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
         {use3D ? (
           <Suspense fallback={<div className="card" style={{ textAlign: 'center', fontWeight: 800 }}>טוען את הבית… 🏠</div>}>
             <House3D
-              celebrantName={config.celebrantName}
+              celebrantName={celeb}
               goal={world.goal}
               spots={spots}
               pickups={pickupSpots}
@@ -489,16 +511,21 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     const hints = (content as { hints: string[] }).hints ?? [];
     const hintsLeft = hints.length - hintsUsed;
     const hs = placement ? hotspotDef(placement.room, placement.hotspot) : null;
+    const label = stageLabel(type);
+    /* a stage's score never shows below 0: mistakes beyond what was earned stay in the "טעויות" chip */
+    const stageShown = Math.max(0, stagePoints);
     return (
       <div className="screen-enter" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div className="hud">
-          <span className="hud-item"><span className="hud-label">שלב</span><span className="hud-value">{results.length + 1} מתוך {config.stageOrder.length}</span></span>
-          <span className="hud-item">{meta.emoji} {meta.title}</span>
+          <span className="hud-item"><span className="hud-label">הושלמו</span><span className="hud-value"><Signed text={`${results.length}/${config.stageOrder.length}`} /></span></span>
+          <span className="hud-item">{label.emoji} {label.title}</span>
           <span className="hud-item"><span className="hud-label">⏱</span><span className="hud-value">{fmt(elapsed)}</span></span>
-          <span className="hud-item"><span className="hud-label">⭐</span><span className="hud-value">{totalScore + stagePoints}</span></span>
+          <span className="hud-item"><span className="hud-label">⭐</span><span className="hud-value">{totalScore + stageShown}</span></span>
+          <span className="hud-item" data-testid="hud-stage"><span className="hud-label">שלב:</span><span className="hud-value"><Signed text={signed(stageShown)} /></span></span>
+          {penaltyShown < 0 ? <span className="hud-item" data-testid="hud-mistakes"><span className="hud-label">טעויות:</span><span className="hud-value"><Signed value={penaltyShown} /></span></span> : null}
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <button type="button" className="btn btn-mustard" disabled={hintsLeft <= 0} onClick={useHint}>💡 רמז (−50){hintsLeft > 0 ? ` · נותרו ${hintsLeft}` : ''}</button>
+          <button type="button" className="btn btn-mustard hint-btn" disabled={hintsLeft <= 0} onClick={useHint}>💡 רמז −50{hintsLeft > 0 ? ` · נותרו ${hintsLeft}` : ''}</button>
           <button type="button" className="btn btn-ghost" data-testid="back-to-house" onClick={backToHouse}>🏠 חזרה לבית</button>
         </div>
         {inventory.length > 0 ? inventoryBar : null}
@@ -522,25 +549,28 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
 
   if (phase === 'playing') {
     const StagePlayer = meta.Player;
+    const label = stageLabel(type);
+    const stageShown = Math.max(0, stagePoints);
     const hints = (content as { hints: string[] }).hints ?? [];
     const hintsLeft = hints.length - hintsUsed;
     return (
       <div className="screen-enter" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div className="hud">
-          <span className="hud-item"><span className="hud-label">שלב</span><span className="hud-value">{results.length + 1} מתוך {config.stageOrder.length}</span></span>
-          <span className="hud-item">{meta.emoji} {meta.title}</span>
+          <span className="hud-item"><span className="hud-label">הושלמו</span><span className="hud-value"><Signed text={`${results.length}/${config.stageOrder.length}`} /></span></span>
+          <span className="hud-item">{label.emoji} {label.title}</span>
           <span className="hud-item"><span className="hud-label">⏱</span><span className="hud-value">{fmt(elapsed)}</span></span>
-          <span className="hud-item"><span className="hud-label">⭐</span><span className="hud-value">{totalScore + stagePoints}</span></span>
-          <span className="hud-item"><span className="hud-label">שלב:</span><span className="hud-value">{stagePoints >= 0 ? `+${stagePoints}` : stagePoints}</span></span>
+          <span className="hud-item"><span className="hud-label">⭐</span><span className="hud-value">{totalScore + stageShown}</span></span>
+          <span className="hud-item" data-testid="hud-stage"><span className="hud-label">שלב:</span><span className="hud-value"><Signed text={signed(stageShown)} /></span></span>
+          {penaltyShown < 0 ? <span className="hud-item" data-testid="hud-mistakes"><span className="hud-label">טעויות:</span><span className="hud-value"><Signed value={penaltyShown} /></span></span> : null}
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <button type="button" className="btn btn-mustard" disabled={hintsLeft <= 0} onClick={useHint}>💡 רמז (−50){hintsLeft > 0 ? ` · נותרו ${hintsLeft}` : ''}</button>
+          <button type="button" className="btn btn-mustard hint-btn" disabled={hintsLeft <= 0} onClick={useHint}>💡 רמז −50{hintsLeft > 0 ? ` · נותרו ${hintsLeft}` : ''}</button>
           <button type="button" className="btn btn-ghost" data-testid="back-to-house" onClick={backToHouse}>🏠 חזרה לבית</button>
         </div>
         <p className="muted" style={{ margin: 0, color: 'rgba(255,246,233,.8)' }}>{saveFailed ? 'חזרה לבית לא מוחקת את המשחק' : 'חזרה לבית שומרת את המשחק'}; השלב הזה יתחיל מחדש, עם הרמזים והטעויות שכבר נספרו.</p>
         {inventory.length > 0 ? inventoryBar : null}
         {usedHintsEl}
-        <StagePlayer key={`${stageIdx}-${runId}`} content={content} celebrantName={config.celebrantName} api={api} />
+        <StagePlayer key={`${stageIdx}-${runId}`} content={content} celebrantName={celeb} api={api} />
         {noticeEl}
       </div>
     );
@@ -548,10 +578,11 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
 
   if (phase === 'stage-done' && lastResult) {
     const grantedItem = lastGranted ? world.items[lastGranted] : null;
+    const doneLabel = stageLabel(lastResult.type);
     return (
       <div className="screen-enter" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <Clapper />
-        <ScreenTitle emoji="🎉" title="סיימת את השלב!" subtitle={`${meta.emoji} ${meta.title}`} />
+        <ScreenTitle emoji="🎉" title="סיימת את השלב!" subtitle={`${doneLabel.emoji} ${doneLabel.title}`} />
         <div className="card pop-in" style={{ textAlign: 'center' }}>
           <p className="muted" style={{ margin: 0 }}>נקודות בשלב הזה</p>
           <div className="big-score">{lastResult.score}</div>
@@ -582,10 +613,10 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
   return (
     <div className="screen-enter" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <Clapper />
-      <ScreenTitle emoji="🏆" title="פתחתם את היעד הסופי!" subtitle={`סיימתם את תיבת הבריחה של ${config.celebrantName}`} />
+      <ScreenTitle emoji="🏆" title="פתחתם את היעד הסופי!" subtitle={`סיימתם את תיבת הבריחה של ${celeb}`} />
       <div className="card" style={{ textAlign: 'center' }}>
         <div style={{ fontSize: 44 }}>🎁</div>
-        <p style={{ fontWeight: 800, fontSize: 19 }}>{world.finalTarget.label} נפתח — כל הכבוד!</p>
+        <p style={{ fontWeight: 800, fontSize: 19 }}>🎉 פתחתם את: {world.finalTarget.label} — כל הכבוד!</p>
         <p className="muted" style={{ margin: 0 }}>ניקוד סופי</p>
         <div className="big-score">{totalScore}</div>
         <p data-testid="final-times">🧩 זמן פתרון החידות: <strong>{fmt(totalTime)}</strong> · ⏱ זמן משחק כולל: <strong>{fmt(playSecondsRef.current)}</strong></p>
@@ -594,15 +625,15 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
         <div style={{ textAlign: 'right' }}>
           {results.map((r) => (
             <div className="breakdown-row" key={r.type}>
-              <span>{STAGE_META[r.type].emoji}</span>
-              <span style={{ flex: 1 }}>{STAGE_META[r.type].title}</span>
+              <span>{stageLabel(r.type).emoji}</span>
+              <span style={{ flex: 1 }}>{stageLabel(r.type).title}</span>
               <span>⭐ {r.score}</span><span className="muted">{fmt(r.seconds)}</span>
             </div>
           ))}
         </div>
       </div>
       <div className="card">
-        <h2 className="section-title">מה למדנו על {config.celebrantName}:</h2>
+        <h2 className="section-title">מה למדנו על {celeb}:</h2>
         <ul className="recap-list">
           {results.map((r) => (<li key={r.type}>{(config.contents[r.type] as { answerText: string }).answerText}</li>))}
         </ul>

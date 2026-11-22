@@ -67,7 +67,7 @@ const LEGS = {
   fridge: { node: 'fridge', expect: /המקרר/, kind: 'pickup', what: 'kitchen:fridge (pickup, note with the code)' },
   picture: { node: 'picture', expect: /עץ משפחתי/, kind: 'stage', what: 'hallway:picture (family-tree)' },
   tv: { node: 'tv', expect: /מה לפני מה/, kind: 'stage', what: 'living:tv (life-order)' },
-  bookshelf: { node: 'bookshelf', expect: /ערכים שחשובים לי/, kind: 'code', what: 'living:bookshelf (values-card, code lock 412)' },
+  bookshelf: { node: 'bookshelf', expect: /מנעול קוד/, kind: 'code', what: 'living:bookshelf (values-card, code lock 412)' },
   desk: { node: 'desk', expect: /דמויות בחיים/, kind: 'stage', what: 'bedroom1:desk (photo-puzzle)' },
   wardrobe: { node: 'wardrobe', expect: /חפצים בפנס/, kind: 'stage', what: 'bedroom1:wardrobe (flashlight-objects)' },
   safe: { node: 'safe', expect: /הכספת עם המתנה/, kind: 'final', what: 'bedroom2:safe (final target, must be locked)' },

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { RoomId, StageType } from '../types';
 import { ROOM_MAP, hotspotDef } from '../world/catalog';
@@ -14,8 +15,8 @@ import { getHousePose, setHousePose } from './housePose';
 import { tapProps } from '../lib/tap';
 import './house3d.css';
 
-import kitchenTileUrl from '../assets/tex-kitchen-tile.jpg';
-import bathroomTileUrl from '../assets/tex-bathroom-tile.jpg';
+import kitchenTileUrl from '../assets/tex-kitchen-tile.webp';
+import bathroomTileUrl from '../assets/tex-bathroom-tile.webp';
 /* v6 PBR texture sets (Poly Haven CC0, downscaled to 512) */
 import phMarbleDiffUrl from '../assets/ph-marble-diff.jpg';
 import phMarbleNorUrl from '../assets/ph-marble-nor.jpg';
@@ -368,7 +369,7 @@ export default function House3D(props: House3DProps) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.86;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap was removed in three r18x (it logged a warning and fell back to this)
     renderer.domElement.className = 'house3d-canvas-el';
     mount.appendChild(renderer.domElement);
     const canvas = renderer.domElement;
@@ -678,6 +679,7 @@ export default function House3D(props: House3DProps) {
 
     const buildAll = async () => {
       const loader = new GLTFLoader();
+      loader.setMeshoptDecoder(MeshoptDecoder); // models are EXT_meshopt_compression (tools/optimize-glb.mjs)
       /* ---- baked architecture: swap the real-time-lit shell for the light-baked one ---- */
       const archUrl = bakedUrl('arch.glb'); const lmUrl = bakedUrl('lightmap.jpg');
       if (archUrl && lmUrl) {
@@ -1529,7 +1531,7 @@ export default function House3D(props: House3DProps) {
       (window as unknown as { __escapeHouse?: HouseDebug }).__escapeHouse = dbg;
 
       /* ---- render loop ---- */
-      const clock = new THREE.Clock();
+      const timer = new THREE.Timer(); timer.connect(document); // THREE.Clock is deprecated
       const tmpV = new THREE.Vector3();
       let raf = 0;
       let running = true;
@@ -1538,7 +1540,7 @@ export default function House3D(props: House3DProps) {
       const loop = () => {
         if (!running) return;
         raf = requestAnimationFrame(loop);
-        const dt = Math.min(clock.getDelta(), 0.05);
+        timer.update(); const dt = Math.min(timer.getDelta(), 0.05);
         elapsed += dt;
         const p = propsRef.current;
 
@@ -1698,7 +1700,7 @@ export default function House3D(props: House3DProps) {
       const startLoop = () => {
         if (running) return;
         running = true;
-        clock.start();
+        timer.reset();
         raf = requestAnimationFrame(loop);
       };
       const stopLoop = () => {
@@ -1737,6 +1739,7 @@ export default function House3D(props: House3DProps) {
         joyBase.removeEventListener('lostpointercapture', onJoyUp);
         }
         if (document.pointerLockElement === canvas) document.exitPointerLock();
+        timer.disconnect();
         setHousePose(player);
         delete (window as unknown as { __escapeHouse?: HouseDebug }).__escapeHouse;
         if (interactRef.current === doInteract) interactRef.current = () => undefined;

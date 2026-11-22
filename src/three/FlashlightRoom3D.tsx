@@ -22,6 +22,13 @@ function makeBeamAlphaTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** wall distance (world units) inside which an object counts as lit: ~20% of the ~8.5-unit-wide view */
+const PICK_DIST = 1.7;
+const DARK_TAP_PENALTY = -10;
+const DECOY_PENALTY = -20;
+const DARK_MSG = 'חשוך שם — כוונו את הפנס אל החפץ, ורק אז הקישו עליו';
+const DECOY_MSG = 'זה לא אחד מהחפצים שלה — נסו חפץ אחר';
+
 const TORCH_UNSUPPORTED_MSG = 'הפנס האמיתי לא נתמך כאן — ממשיכים עם הפנס שעל המסך';
 
 /** Diorama positions on the back wall (x, y) — all 8 reachable in one view. */
@@ -65,6 +72,11 @@ export default function FlashlightRoom3D({ content, celebrantName, api }: StageP
   const foundRef = useRef<Set<number>>(new Set());
   const shakeRef = useRef<Map<number, number>>(new Map());
   const tapRef = useRef<(idx: number) => void>(() => undefined);
+  /** set by the scene: is object idx inside the (smoothed) beam right now? */
+  const isLitRef = useRef<(idx: number) => boolean>(() => false);
+  const triedRef = useRef<Set<number>>(new Set());
+  const darkChargedRef = useRef<Set<number>>(new Set());
+  const [flMsg, setFlMsg] = useState<string | null>(null);
   const apiRef = useRef(api);
   apiRef.current = api;
 
@@ -83,9 +95,18 @@ export default function FlashlightRoom3D({ content, celebrantName, api }: StageP
   };
 
   const handleTap = (idx: number) => {
-    if (finishedRef.current || foundRef.current.has(idx)) return;
+    if (finishedRef.current || foundRef.current.has(idx) || triedRef.current.has(idx)) return;
     const obj = objects[idx];
     if (!obj) return;
+    const say = (m: string) => { setFlMsg(m); later(() => setFlMsg((x) => (x === m ? null : x)), 1800); };
+    if (!isLitRef.current(idx)) {
+      // in the dark: nothing is picked; charged once per object
+      if (!darkChargedRef.current.has(idx)) { darkChargedRef.current.add(idx); apiRef.current.addPoints(DARK_TAP_PENALTY); }
+      apiRef.current.feedback('bad');
+      shakeRef.current.set(idx, performance.now() + 300);
+      say(DARK_MSG);
+      return;
+    }
     if (obj.isCorrect) {
       apiRef.current.addPoints(30);
       apiRef.current.feedback('good');
@@ -96,9 +117,11 @@ export default function FlashlightRoom3D({ content, celebrantName, api }: StageP
         later(finishOnce, 900);
       }
     } else {
-      apiRef.current.addPoints(-20);
+      apiRef.current.addPoints(DECOY_PENALTY);
+      triedRef.current.add(idx); // locked out, visibly dimmed red — never charged twice
       apiRef.current.feedback('bad');
       shakeRef.current.set(idx, performance.now() + 300);
+      say(DECOY_MSG);
     }
   };
   tapRef.current = handleTap;
@@ -180,7 +203,7 @@ export default function FlashlightRoom3D({ content, celebrantName, api }: StageP
     // the flashlight beam
     const beamPoint = new THREE.Vector3(0, 2, -3.1);
     const beamTarget = new THREE.Vector3(0, 2, -3.1);
-    const spot = new THREE.SpotLight(0xffd9a3, 320, 32, 0.46, 0.55, 1.7);
+    const spot = new THREE.SpotLight(0xffd9a3, 320, 32, 0.3, 0.6, 1.7);
     spot.position.set(0, 3.6, 4.4);
     spot.target.position.copy(beamTarget);
     scene.add(spot);
@@ -290,6 +313,7 @@ export default function FlashlightRoom3D({ content, celebrantName, api }: StageP
       phase: number;
     }
     const rigs: ObjRig[] = [];
+    isLitRef.current = (idx) => { const r = rigs[idx]; return !!r && beamPoint.distanceTo(r.pos) <= PICK_DIST; };
     const hitMeshes: THREE.Object3D[] = [];
     const badgeTex = makeBadgeTexture();
     const pedestalMat = new THREE.MeshStandardMaterial({ map: makePhotoTexture(PHOTO.desk, { repeat: [1, 1] }), color: 0x3a2718, roughness: 0.95 });
@@ -435,11 +459,12 @@ export default function FlashlightRoom3D({ content, celebrantName, api }: StageP
       rigs.forEach((rig, i) => {
         const isFound = foundRef.current.has(i);
         const d = beamPoint.distanceTo(rig.pos);
-        let target = THREE.MathUtils.clamp(1.12 - d / 2.4, 0.06, 1);
+        let target = THREE.MathUtils.clamp(1.25 - d / 1.7, 0.06, 1);
         if (isFound) target = Math.max(target, 0.92);
         rig.brightness += (target - rig.brightness) * 0.18;
         const b = rig.brightness;
         if (isFound) rig.mat.color.setRGB(1.3 * b, 1.12 * b, 0.55 * b);
+        else if (triedRef.current.has(i)) rig.mat.color.setRGB(0.55, 0.12, 0.1);
         else rig.mat.color.setScalar(b);
         rig.badge.visible = isFound;
 
@@ -501,6 +526,8 @@ export default function FlashlightRoom3D({ content, celebrantName, api }: StageP
 
       <div ref={mountRef} className="fl3d-room" aria-label="חדר תלת ממדי חשוך — הזיזו את הפנס ומצאו את החפצים" />
 
+      <div className="fl-msg-live" role="status" data-testid="fl-feedback">{flMsg ?? ''}</div>
+
       <div className="fl-basket">
         <span>🧺 בסל: {foundObjects.length} מתוך {correctTotal}</span>
         {foundObjects.map((o) => (
@@ -513,7 +540,7 @@ export default function FlashlightRoom3D({ content, celebrantName, api }: StageP
         <button type="button" className={`btn ${torchOn ? 'btn-coral' : 'btn-mustard'}`} disabled={torchBusy} onClick={() => { void toggleTorch(); }}>
           {torchOn ? 'כבה פנס אמיתי' : '🔦 פנס אמיתי'}
         </button>
-        <span className="muted" style={{ alignSelf: 'center' }}>הזיזו אצבע או עכבר כדי לכוון את אלומת הפנס 🔦</span>
+        <span className="muted" style={{ alignSelf: 'center' }}>גררו אצבע או עכבר כדי לכוון את האלומה — אפשר להקיש על חפץ רק כשהוא מואר 🔦</span>
       </div>
       {torchMsg ? <div className="fl-msg pop-in">{torchMsg}</div> : null}
 

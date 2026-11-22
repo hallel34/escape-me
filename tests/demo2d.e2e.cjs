@@ -61,7 +61,7 @@ const ORANGE = path.join(__dirname, 'independent', 'orange-fixture.png');
     check('demo config: five stages, the mixed set this test knows how to play',
       order.join(',') === 'life-order,photo-puzzle,family-tree,flashlight-objects,values-card', order.join(','));
     await p.getByText('▶ לשחק').first().click();
-    check('intro shows the demo celebrant', (await body()).includes(`המשחק של ${demo.celebrantName}`));
+    check('intro shows the demo celebrant', (await body()).includes(`המשחק של ${demo.celebrantName.replace(/\s*\(דוגמה\)\s*$/, '').trim()}`));
     await p.getByText('קדימה, בואו נתחיל').click();
     await p.getByText('התחל משחק').click();
     await house();
@@ -262,7 +262,7 @@ const ORANGE = path.join(__dirname, 'independent', 'orange-fixture.png');
       check('safe is shown ready after all five stages', /🎁/.test(txt) && /הכול מוכן/.test(txt), txt);
       await safe.click();
       await p.getByText('פתחתם את היעד הסופי!').waitFor();
-      check('the safe opens: final screen', /הכספת עם המתנה נפתח/.test(await body()));
+      check('the safe opens: final screen', /פתחתם את: הכספת עם המתנה/.test(await body()));
       const rows = await p.locator('.breakdown-row').count();
       check('final screen lists five stage results', rows === 5, `${rows} rows`);
       check('final screen recaps five answers', (await p.locator('.recap-list li').count()) === 5);
