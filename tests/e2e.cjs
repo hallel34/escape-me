@@ -43,7 +43,9 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     await p.locator('[data-testid=name-input]').fill('   ');
     check('[2] empty name shows an error tied to the field', (await p.locator('[data-testid=name-input]').getAttribute('aria-invalid')) === 'true' && /צריך לכתוב שם/.test(await p.locator('.field-error').innerText()));
     check('[2] quick path is disabled without a name', await p.locator('[data-testid=quick-path]').isDisabled());
-    await next(p);
+    await next(p); // blocked: no name, no silent advance
+    check('[2] Next is blocked without a name, with an inline error', /צריך שם כדי להמשיך/.test(await p.locator('[data-testid=name-required]').innerText()) && /בדיקה|פרטים/.test(await p.locator('[data-testid=creator-title]').innerText()) && (await p.locator('.gallery-card').count()) === 0);
+    await p.getByRole('button', { name: /מעבר אל 2/ }).click(); // the step rail still lets the director look around; the draft stays flagged
     await p.locator('.gallery-card:not(.selected)').first().click(); // back to five stages
     await next(p, 3); await settle(p);
     const d2 = await draftOf(p);
@@ -191,7 +193,8 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     const b2 = await body(p2);
     check('[13] the linked game opens as "from a link" with no inherited progress', /משחק שקיבלתם בקישור/.test(b2) && /מאיה/.test(b2) && !/הושלמו/.test(b2));
     check('[13] opening a link does not touch the draft', JSON.stringify(await draftOf(p2)) === draftBefore);
-    await p2.getByText('במאי · יצירת משחק').click();
+    check('[13] link mode: the prominent director button is hidden', (await p2.getByText('במאי · יצירת משחק').count()) === 0);
+    await p2.locator('[data-testid=home-create-link]').click();
     check('[13] the director still edits the creator\'s own draft', (await p2.locator('[data-testid=name-input]').inputValue()) === 'הטיוטה שלי');
     check('no page errors (player)', p.errors.length + p2.errors.length === 0, p.errors[0] || p2.errors[0]);
     await ctx.close();

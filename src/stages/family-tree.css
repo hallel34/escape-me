@@ -201,3 +201,25 @@
   text-align: center;
   font-weight: 800;
 }
+
+/* wrong / occupied slot: a red flash + shake that also wins over the "armed" pulse and the pop-in */
+.ft-slot.wrong,
+.ft-slot.empty.armed.wrong,
+.ft-slot.locked.wrong {
+  border-color: #d93a1e;
+  box-shadow: 0 0 0 3px rgba(217, 58, 30, .55), 0 0 18px rgba(217, 58, 30, .5);
+  background: #fde3dc;
+  animation: ftWrongShake .45s ease;
+}
+@keyframes ftWrongShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(6px); }
+}
+.ft-error { min-height: 24px; margin: 0 0 8px; text-align: center; font-weight: 800; color: #c0341a; }
+@media (prefers-reduced-motion: reduce) {
+  .ft-slot.wrong, .ft-slot.empty.armed.wrong, .ft-slot.locked.wrong { animation: none; }
+  .ft-slot.empty.armed { animation: none; }
+}

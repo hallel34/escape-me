@@ -8,7 +8,7 @@ import {
   firstFreeHotspot, hasRecording, normalizeConfig, parseImportedDetailed, sanitizeInRoom, saveDraft, spotKey, spotUses, stripHeavy,
 } from '../store';
 import type { SpotUse } from '../store';
-import { NAME_VAR, checkReadiness, deepFill } from '../validation';
+import { NAME_VAR, checkReadiness, deepFill, hasDemoMarker, stageStatus } from '../validation';
 import type { Issue } from '../validation';
 import InRoomPuzzleView from './InRoomPuzzle';
 import { ROOMS, ROOM_MAP, hotspotDef, roomLabel } from '../world/catalog';
@@ -93,6 +93,11 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
   const [storageError, setStorageError] = useState<string | null>(null);
   const [shareNote, setShareNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** the director tried to leave step 1 without a name */
+  const [nameTried, setNameTried] = useState(false);
+  const nameWarned = hasDemoMarker(draft.celebrantName);
+  /** opened from a file (file://): a copied link would point at the director's own disk */
+  const isFile = typeof window !== 'undefined' && window.location.protocol === 'file:';
   const firstRender = useRef(true);
 
   const showToast = (msg: string) => {
@@ -160,6 +165,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
       const pk = world.pickups[Number(is.path.split('.')[2])];
       if (pk) { setOpenStage(null); setOpenExtra(pk.id); setMapRoom(null); reveal = `[data-piece="${pk.id}"]`; }
     } else if (is.path === 'world.goal') reveal = '[data-field="goal"]';
+    else if (is.path === 'celebrantName') reveal = '[data-testid="name-input"]';
     setStep(is.step, reveal);
   };
   const readinessBox = (title: string) => (
@@ -280,6 +286,8 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
   const copyLink = async () => {
     const base = ready();
     if (!base) return;
+    if (hasDemoMarker(draft.celebrantName) && !window.confirm(`שם החוגגת עדיין "${draft.celebrantName.trim()}" (שם הדוגמה). לשתף בכל זאת?`)) { jumpTo({ path: 'celebrantName', message: '', step: 0 }); return; }
+    if (isFile && !window.confirm('המשחק נפתח מקובץ במחשב, ולכן הקישור שיועתק לא יעבוד אצל אחרים. מומלץ לייצא קובץ JSON או להעלות את האתר לאחסון. להעתיק בכל זאת?')) return;
     setBusy(true);
     const notes: string[] = [];
     try {
@@ -379,6 +387,8 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
             <div className="card">
               <div className="cr-name">
                 <TextField label="שם כלת בת המצווה" value={draft.celebrantName} onChange={(v) => setDraft({ ...draft, celebrantName: v })} placeholder="למשל: ערבה" error={nameError} testId="name-input" />
+                {nameTried && nameError ? <p className="field-error" role="alert" data-testid="name-required">צריך שם כדי להמשיך</p> : null}
+                {nameWarned ? <p className="muted" data-testid="name-demo-hint">זה שם לדוגמה — החליפו אותו בשם החוגגת לפני השיתוף.</p> : null}
               </div>
               <label className="toggle-row">
                 <span className="cr-toggle-text">הצגת התשובה הנכונה בסוף כל שלב<small>כך לומדים עוד משהו עליה גם כשטועים</small></span>
@@ -628,8 +638,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
 
         {step === 3 && (() => {
           const rows = selected.map((t) => {
-            const errs = readiness.errors.filter((e) => e.stage === t && e.step === 3);
-            const warns = readiness.warnings.filter((e) => e.stage === t && e.step === 3);
+            const { errors: errs, warnings: warns } = stageStatus(readiness, t);
             return { t, errs, warns };
           });
           const nBad = rows.filter((r) => r.errs.length).length;
@@ -651,7 +660,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
                 const inroom = placementOf(t).mode === 'inroom';
                 const open = openStage === t;
                 const issues = [...errs, ...warns];
-                const state = errs.length ? 'bad' : warns.length ? 'warn' : 'ok';
+                const state = errs.length ? 'bad' : warns.length ? 'warn' : 'ok'; // same verdict as the finish screen (stageStatus)
                 const common = (
                   <>
                     <TextAreaField label={`הוראות לשחקנים (${NAME_VAR} יוחלף בשם החוגגת)`} value={content.instructions} onChange={(v) => patchContent(t, { ...content, instructions: v })} />
@@ -667,7 +676,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
                       title: m.title,
                       sub: <>
                         <span className="cr-tags">
-                          <span className={`cr-status ${state}`}>{state === 'bad' ? '⚠️ דורש תיקון' : state === 'warn' ? '✏️ כדאי להתאים' : '✓ מוכן'}</span>
+                          <span className={`cr-status ${state}`}>{state === 'bad' ? '⚠️ דורש תיקון' : state === 'warn' ? '✏️ תוכן דוגמה' : '✓ מוכן'}</span>
                           <span className="cr-tag">{inroom ? '🔍 חידה בחדר' : '🎮 מיני־משחק'}</span>
                         </span>
                         {state !== 'ok' && !open ? <span className="cr-reason">{state === 'bad' ? errs[0].message : 'נשאר תוכן לדוגמה'}{issues.length > 1 ? ` (ועוד ${issues.length - 1})` : ''}</span> : null}
@@ -727,8 +736,14 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
 
             <section className="card cr-share">
               <h3 className="section-title">שולחים לשחקנים</h3>
-              <p className="muted">קישור אחד, בלי התקנה ובלי הרשמה: מי שפותח אותו בטלפון מתחיל לשחק.</p>
-              <button type="button" className="btn btn-mustard btn-big" data-testid="creator-share" disabled={blocked || busy} onClick={() => { void copyLink(); }}>{copied ? 'הועתק! ✓' : busy ? 'מכין קישור…' : '🔗 העתקת קישור לשיתוף'}</button>
+              {isFile ? (
+                <div className="warn-box" role="alert" data-testid="file-warning">
+                  <strong>⚠️ המשחק נפתח מקובץ במחשב (file://)</strong>
+                  <p>קישור שיועתק מכאן מצביע על הדיסק שלכם ולא יעבוד אצל אחרים. כדי לשלוח קישור צריך להעלות את האתר לאחסון (למשל Netlify או GitHub Pages) ולפתוח אותו משם. עד אז: שלחו את <strong>קובץ ה־JSON</strong>.</p>
+                  <button type="button" className="btn btn-green btn-big" data-testid="creator-export-primary" disabled={blocked} onClick={downloadJSON}>⬇ ייצוא JSON (מומלץ)</button>
+                </div>
+              ) : <p className="muted">קישור אחד, בלי התקנה ובלי הרשמה: מי שפותח אותו בטלפון מתחיל לשחק.</p>}
+              <button type="button" className={`btn btn-mustard${isFile ? '' : ' btn-big'}`} data-testid="creator-share" disabled={blocked || busy} onClick={() => { void copyLink(); }}>{copied ? 'הועתק! ✓' : busy ? 'מכין קישור…' : '🔗 העתקת קישור לשיתוף'}</button>
               {hasRecording(draft) ? <p className="share-note" data-testid="audio-note">🎙️ שימו לב: במשחק יש הקלטה קולית. היא נשמרת במכשיר הזה ובייצוא JSON, אבל <strong>לא עוברת בקישור השיתוף</strong>.</p> : null}
               {shareNote ? <p className="share-note" data-testid="share-note" role="status" style={{ whiteSpace: 'pre-line' }}>{shareNote}</p> : null}
               <p className="share-note cr-privacy" data-testid="privacy-note">🔓 חשוב לדעת: קישור השיתוף מכיל את <strong>כל תוכן המשחק, כולל התשובות</strong>. הוא מקודד כדי להתקצר, לא מוצפן — כל מי שמחזיק בקישור יכול לקרוא אותו. אל תכניסו למשחק מידע שלא הייתם שולחים בהודעה רגילה.</p>
@@ -781,7 +796,10 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
             {step === 0 ? <><span aria-hidden="true">🏠</span> חזרה הביתה</> : <><Arrow dir="back" /> הקודם</>}
           </button>
           {step < 4 ? (
-            <button type="button" className="btn btn-teal cr-next" aria-label={step === 3 ? 'דלגו / המשיכו לסיום →' : 'הבא →'} disabled={step === 1 && !canProceedStages} onClick={() => setStep(step + 1)}>
+            <button type="button" className="btn btn-teal cr-next" aria-label={step === 3 ? 'דלגו / המשיכו לסיום →' : 'הבא →'} disabled={step === 1 && !canProceedStages} onClick={() => {
+              if (step === 0 && nameError) { setNameTried(true); showToast('צריך שם כדי להמשיך'); rootRef.current?.querySelector<HTMLElement>('[data-testid="name-input"]')?.focus(); return; }
+              setStep(step + 1);
+            }}>
               {step === 3 ? 'המשיכו לסיום' : <>הבא<small> · {STEP_SHORT[step + 1]}</small></>} <Arrow dir="fwd" />
             </button>
           ) : (

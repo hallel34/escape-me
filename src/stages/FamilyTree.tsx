@@ -54,6 +54,8 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<FamilyT
   const [placed, setPlaced] = useState<Record<number, string>>({});
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [shakeIdx, setShakeIdx] = useState<number | null>(null);
+  /** short error text under the tree (wrong / occupied slot, no chip selected) */
+  const [errMsg, setErrMsg] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
   useEffect(() => () => {
@@ -75,16 +77,19 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<FamilyT
     api.finish();
   };
 
-  const shake = (idx: number) => {
+  const shake = (idx: number, msg: string) => {
     setShakeIdx(idx);
+    setErrMsg(msg);
     if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
-    shakeTimerRef.current = window.setTimeout(() => setShakeIdx(null), 480);
+    shakeTimerRef.current = window.setTimeout(() => { setShakeIdx(null); setErrMsg(null); }, 1300);
   };
 
   const onSlotTap = (idx: number) => {
     const want = norm(content.slots[idx].name);
-    if (done || want === '' || placed[idx] !== undefined) return;
-    if (!selected) { shake(idx); return; }
+    if (done || want === '') return;
+    // an occupied slot: visible refusal, no penalty — the held name stays selected
+    if (placed[idx] !== undefined) { if (selected) { shake(idx, 'המקום הזה כבר תפוס'); api.feedback('bad'); } return; }
+    if (!selected) { shake(idx, 'קודם בחרו שם מהרשימה'); return; }
     if (selected.name === want) {
       const next = { ...placed, [idx]: selected.key };
       setPlaced(next);
@@ -98,7 +103,7 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<FamilyT
     } else {
       api.addPoints(-15);
       api.feedback('bad');
-      shake(idx);
+      shake(idx, 'לא נכון, נסו שוב'); // the chip stays selected
     }
   };
 
@@ -135,7 +140,7 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<FamilyT
                     key={idx}
                     data-testid={`ft-slot-${idx}`}
                     data-state={isPlaced ? 'placed' : 'empty'}
-                    className={`ft-slot${isPlaced ? ' locked pop-in' : ' empty'}${!isPlaced && selected ? ' armed' : ''}${shakeIdx === idx ? ' shake' : ''}`}
+                    className={`ft-slot${isPlaced ? ' locked pop-in' : ' empty'}${!isPlaced && selected ? ' armed' : ''}${shakeIdx === idx ? ' shake wrong' : ''}`}
                     onClick={() => onSlotTap(idx)}
                   >
                     {isPlaced ? <span className="ft-check">✓</span> : null}
@@ -159,8 +164,9 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<FamilyT
       ) : (
         <>
           <p className="ft-prompt">
-            {selected ? <>בידך: <span className="gold-text" style={{ fontSize: 18 }}>{selected.name}</span> — הקישו על המקום שלו בעץ 👆</> : 'בחרו שם מהרשימה ואז הקישו על מקומו בעץ:'}
+            {selected ? <>נבחר: <span className="gold-text" style={{ fontSize: 18 }}>{selected.name}</span> — הקישו על המקום המתאים בעץ 👆</> : 'בחרו שם מהרשימה ואז הקישו על מקומו בעץ:'}
           </p>
+          <p className="ft-error" role="alert" data-testid="ft-error">{errMsg ?? ''}</p>
           <div className="ft-chips">
             {remainingChips.map((chip) => (
               <button

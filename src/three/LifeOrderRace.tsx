@@ -32,15 +32,20 @@ import carModelUrl from '../assets/car.glb?url';
  */
 
 const CAR_Z = 2.4;
-const CRUISE = 25;
+const CRUISE = 22;
+const READ_SPEED = 12; // the car eases down while the next gate's signs are readable
+const READ_ZONE = 52;  // ...within this distance ahead of the car
+const GATE_HALF = 1.55; // half the clear opening between a gate's posts
+const BANNER_W = 3.2;
+const BANNER_H = 2.6;
 const FIRST_GATE = 58;
 const GATE_SPACING = 64;
 const RETRY_SHIFT = 42;
 const FINISH_GAP = 46;
 const LANE_SETS: Record<number, number[]> = {
   1: [0],
-  2: [-1.9, 1.9],
-  3: [-3.1, 0, 3.1],
+  2: [-2.2, 2.2],
+  3: [-3.55, 0, 3.55],
 };
 
 /* ---------------- audio: tiny WebAudio synth ---------------- */
@@ -272,7 +277,7 @@ function makeAsphaltRoughnessTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] {
   const words = text.split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let line = '';
@@ -282,21 +287,25 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
     else { lines.push(line); line = w; }
   }
   if (line) lines.push(line);
-  return lines.slice(0, 2);
+  return lines.length > maxLines ? [...lines.slice(0, maxLines - 1), lines.slice(maxLines - 1).join(' ')] : lines;
 }
 
-function makeGateBannerTexture(emoji: string, label: string): THREE.CanvasTexture {
+/** Gate sign: a portrait-ish board (BANNER_W x BANNER_H) so a label wraps onto up to three
+ *  big lines instead of one tiny line; `clipped` is true only if even the smallest font overflows. */
+function makeGateBannerTexture(emoji: string, label: string): { tex: THREE.CanvasTexture; clipped: boolean } {
+  const W = 640, H = 520, TEXT_W = 548;
   const c = document.createElement('canvas');
-  c.width = 768; c.height = 432;
+  c.width = W; c.height = H;
   const ctx = c.getContext('2d');
+  let clipped = false;
   if (ctx) {
-    const grad = ctx.createLinearGradient(0, 0, 0, 432);
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
     grad.addColorStop(0, '#faf0d4');
     grad.addColorStop(0.5, '#f4e2ae');
     grad.addColorStop(1, '#ecd49c');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.roundRect(9, 9, 750, 414, 38);
+    ctx.roundRect(9, 9, W - 18, H - 18, 38);
     ctx.fill();
     ctx.strokeStyle = '#b8862e';
     ctx.lineWidth = 10;
@@ -304,35 +313,36 @@ function makeGateBannerTexture(emoji: string, label: string): THREE.CanvasTextur
     ctx.strokeStyle = 'rgba(138,90,29,0.55)';
     ctx.lineWidth = 3.5;
     ctx.beginPath();
-    ctx.roundRect(30, 30, 708, 372, 26);
+    ctx.roundRect(30, 30, W - 60, H - 60, 26);
     ctx.stroke();
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '132px "Segoe UI Emoji", "Noto Emoji", sans-serif';
-    ctx.fillText(emoji, 384, 124);
+    ctx.font = '120px "Segoe UI Emoji", "Noto Emoji", sans-serif';
+    ctx.fillText(emoji, W / 2, 112);
 
     ctx.direction = 'rtl';
     ctx.fillStyle = '#4a2c14';
     ctx.shadowColor = 'rgba(122,74,20,0.35)';
     ctx.shadowBlur = 5;
-    let size = 76;
-    ctx.font = `800 ${size}px Heebo, Arial, sans-serif`;
-    let lines = wrapText(ctx, label, 664);
-    while (size > 38 && (lines.length > 2 || lines.some((l) => ctx.measureText(l).width > 664))) {
-      size -= 5;
+    let size = 92;
+    const fit = () => {
       ctx.font = `800 ${size}px Heebo, Arial, sans-serif`;
-      lines = wrapText(ctx, label, 664);
-    }
-    const lineH = size * 1.22;
-    const startY = lines.length > 1 ? 292 : 306;
-    lines.forEach((l, i) => ctx.fillText(l, 384, startY + (i - (lines.length - 1) / 2) * lineH));
+      return wrapText(ctx, label, TEXT_W, 3);
+    };
+    let lines = fit();
+    const overflow = () => lines.length * size * 1.18 > 262 || lines.some((l) => ctx.measureText(l).width > TEXT_W);
+    while (size > 34 && overflow()) { size -= 4; lines = fit(); }
+    clipped = overflow();
+    const lineH = size * 1.18;
+    const cy = 330;
+    lines.forEach((l, i) => ctx.fillText(l, W / 2, cy + (i - (lines.length - 1) / 2) * lineH));
     ctx.shadowBlur = 0;
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
-  return tex;
+  return { tex, clipped };
 }
 
 function makeFinishBannerTexture(): THREE.CanvasTexture {
@@ -404,16 +414,17 @@ function buildGateDefs(stationsCount: number, k: number): GateDef[] {
 
 /* ---------------- component ---------------- */
 
-export default function LifeOrderRace({ content, celebrantName, api }: StagePlayerProps<LifeOrderContent>) {
+export default function LifeOrderRace({ content, celebrantName, api, onSimpleMode }: StagePlayerProps<LifeOrderContent> & { onSimpleMode?: () => void }) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef(api);
   apiRef.current = api;
   const finishedRef = useRef(false);
   const audioRef = useRef<RaceAudio | null>(null);
   const startSignalRef = useRef<(() => void) | null>(null);
+  const beginRef = useRef<(() => void) | null>(null);
   const popupTimerRef = useRef(0);
 
-  const [phaseUi, setPhaseUi] = useState<'ready' | 'racing' | 'finished'>('ready');
+  const [phaseUi, setPhaseUi] = useState<'ready' | 'armed' | 'racing' | 'finished'>('ready');
   const [hudDone, setHudDone] = useState(0);
   const [hudSpeed, setHudSpeed] = useState(0);
   const [popup, setPopup] = useState<{ id: number; kind: 'good' | 'bad'; text: string } | null>(null);
@@ -439,7 +450,7 @@ export default function LifeOrderRace({ content, celebrantName, api }: StagePlay
     if (!audioRef.current) audioRef.current = new RaceAudio();
     audioRef.current.setMuted(muted);
     audioRef.current.start();
-    setPhaseUi('racing');
+    setPhaseUi('armed'); // the car waits for the player's first touch / key
     startSignalRef.current?.();
   };
 
@@ -743,14 +754,17 @@ export default function LifeOrderRace({ content, celebrantName, api }: StagePlay
       popT0: number;
     }
     let rig: GateRig | null = null;
+    const banners: THREE.Mesh[] = [];
+    let clippedSigns = 0;
 
     const buildGateGroup = (defs: GateDef[]): GateRig => {
       const group = new THREE.Group();
       const mats: THREE.MeshBasicMaterial[] = [];
+      banners.length = 0;
       defs.forEach((def) => {
         const st = stations[def.stationIdx];
         const gate = new THREE.Group();
-        [-1.78, 1.78].forEach((dx) => {
+        [-GATE_HALF, GATE_HALF].forEach((dx) => {
           const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 5.6, 0.3), postMat);
           post.position.set(def.laneX + dx, 2.8, 0);
           gate.add(post);
@@ -758,30 +772,33 @@ export default function LifeOrderRace({ content, celebrantName, api }: StagePlay
           fin.position.set(def.laneX + dx, 5.78, 0);
           gate.add(fin);
         });
-        const beamBar = new THREE.Mesh(new THREE.BoxGeometry(3.86, 0.3, 0.3), postMat);
+        const beamBar = new THREE.Mesh(new THREE.BoxGeometry(GATE_HALF * 2 + 0.3, 0.3, 0.3), postMat);
         beamBar.position.set(def.laneX, 5.42, 0);
         gate.add(beamBar);
         const strip = new THREE.Mesh(
-          new THREE.BoxGeometry(3.5, 0.07, 0.07),
+          new THREE.BoxGeometry(GATE_HALF * 2, 0.07, 0.07),
           new THREE.MeshStandardMaterial({ color: 0x442200, emissive: 0xffa640, emissiveIntensity: 2.4 }),
         );
         strip.position.set(def.laneX, 5.22, 0);
         gate.add(strip);
         const backing = new THREE.Mesh(
-          new THREE.PlaneGeometry(4.38, 2.54),
+          new THREE.PlaneGeometry(BANNER_W + 0.18, BANNER_H + 0.18),
           new THREE.MeshStandardMaterial({ color: 0x201409, roughness: 0.6, metalness: 0.3 }),
         );
         backing.position.set(def.laneX, 4.06, -0.05);
         gate.add(backing);
-        const bannerMat = new THREE.MeshBasicMaterial({ map: makeGateBannerTexture(st.emoji, st.label), side: THREE.DoubleSide });
-        const banner = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.36), bannerMat);
+        const made = makeGateBannerTexture(st.emoji, st.label);
+        if (made.clipped) clippedSigns += 1;
+        const bannerMat = new THREE.MeshBasicMaterial({ map: made.tex, side: THREE.DoubleSide });
+        const banner = new THREE.Mesh(new THREE.PlaneGeometry(BANNER_W, BANNER_H), bannerMat);
+        banners.push(banner);
         banner.position.set(def.laneX, 4.06, 0);
         gate.add(banner);
         mats.push(bannerMat);
         const glow = new THREE.Sprite(new THREE.SpriteMaterial({
           map: makeGlowTexture(), color: 0xffbe78, transparent: true, opacity: 0.3, depthWrite: false,
         }));
-        glow.scale.set(5.6, 3.4, 1);
+        glow.scale.set(4.4, 3.4, 1);
         glow.position.set(def.laneX, 4.06, -0.3);
         gate.add(glow);
         group.add(gate);
@@ -839,7 +856,9 @@ export default function LifeOrderRace({ content, celebrantName, api }: StagePlay
     const positions: number[] = Array.from({ length: n }, (_, k) => FIRST_GATE + k * GATE_SPACING);
     let finishPos = (n > 0 ? positions[n - 1] : FIRST_GATE) + FINISH_GAP;
     const G = {
+      armed: false,
       running: false,
+      startAt: 0,
       finished: false,
       dist: 0,
       speed: 0,
@@ -851,7 +870,15 @@ export default function LifeOrderRace({ content, celebrantName, api }: StagePlay
       crashSlowUntil: 0,
       finishAt: 0,
     };
-    startSignalRef.current = () => { G.running = true; };
+    startSignalRef.current = () => { G.armed = true; };
+    /** the first real input (touch / key) releases the car — nobody is punished before touching the screen */
+    const begin = () => {
+      if (!G.armed || G.running) return;
+      G.running = true;
+      G.startAt = performance.now();
+      setPhaseUi('racing');
+    };
+    beginRef.current = begin;
 
     const buildCurrentGate = () => {
       if (rig) { scene.remove(rig.group); disposeObject(rig.group); rig = null; }
@@ -876,13 +903,13 @@ export default function LifeOrderRace({ content, celebrantName, api }: StagePlay
       G.targetX = THREE.MathUtils.clamp((frac * 2 - 1) * 3.6, -3.6, 3.6);
       lastPointerAt = performance.now();
     };
-    const onPointerDown = (e: PointerEvent) => { steerFromClientX(e.clientX); };
+    const onPointerDown = (e: PointerEvent) => { steerFromClientX(e.clientX); begin(); };
     const onPointerMove = (e: PointerEvent) => {
       if (e.pointerType === 'mouse' || e.buttons > 0) steerFromClientX(e.clientX);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') { keyDir = -1; lastPointerAt = performance.now(); e.preventDefault(); }
-      else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') { keyDir = 1; lastPointerAt = performance.now(); e.preventDefault(); }
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') { keyDir = -1; lastPointerAt = performance.now(); begin(); e.preventDefault(); }
+      else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') { keyDir = 1; lastPointerAt = performance.now(); begin(); e.preventDefault(); }
     };
     const onKeyUp = (e: KeyboardEvent) => {
       if (['ArrowLeft', 'ArrowRight', 'a', 'A', 'd', 'D'].includes(e.key)) keyDir = 0;
@@ -958,14 +985,17 @@ export default function LifeOrderRace({ content, celebrantName, api }: StagePlay
       // speed profile
       let target = 0;
       if (G.running && !G.finished) {
-        target = CRUISE;
-        if (now < G.boostUntil) target = 31;
+        const ramp = Math.min(1, 0.35 + (now - G.startAt) / 2500); // gentle first seconds
+        target = CRUISE * ramp;
+        // slow down while the next gate's signs can be read
+        if (rig && !rig.resolved && rig.pos - G.dist < READ_ZONE) target = Math.min(target, READ_SPEED);
+        if (now < G.boostUntil) target = 28;
         if (now < G.crashSlowUntil) target = 11;
       }
-      if (target > G.speed) G.speed = Math.min(target, G.speed + dt * 15);
+      if (target > G.speed) G.speed = Math.min(target, G.speed + dt * 9);
       else G.speed = Math.max(target, G.speed - dt * (G.finished ? 16 : 30));
       G.dist += G.speed * dt;
-      const speedNorm = G.speed / CRUISE;
+      const speedNorm = Math.min(1.3, G.speed / CRUISE);
 
       // steering
       if (keyDir !== 0) {
@@ -1071,7 +1101,21 @@ export default function LifeOrderRace({ content, celebrantName, api }: StagePlay
         lastSync = now;
         setHudSpeed(Math.round(G.speed * 3.2));
         const correct = rig?.defs.find((d) => d.isCorrect);
-        mount.dataset.phase = G.finished ? 'finished' : G.running ? 'racing' : 'ready';
+        mount.dataset.phase = G.finished ? 'finished' : G.running ? 'racing' : G.armed ? 'armed' : 'ready';
+        mount.dataset.clipped = String(clippedSigns);
+        // on-screen sign boxes (px, relative to the canvas) for layout checks
+        const cw = mount.clientWidth, chh = mount.clientHeight;
+        const boxes = rig && !rig.resolved ? banners.map((b) => {
+          const wp = new THREE.Vector3();
+          b.getWorldPosition(wp);
+          const pt = (dx: number, dy: number) => { const v = wp.clone().add(new THREE.Vector3(dx, dy, 0)).project(camera); return [(v.x + 1) / 2 * cw, (1 - v.y) / 2 * chh]; };
+          const l = pt(-BANNER_W / 2, 0), r = pt(BANNER_W / 2, 0), tp = pt(0, BANNER_H / 2), bt = pt(0, -BANNER_H / 2);
+          const behind = wp.clone().project(camera).z > 1;
+          return { x0: Math.min(l[0], r[0]), x1: Math.max(l[0], r[0]), y0: Math.min(tp[1], bt[1]), y1: Math.max(tp[1], bt[1]), behind };
+        }) : [];
+        mount.dataset.signs = JSON.stringify(boxes.map((b) => ({ x0: Math.round(b.x0), x1: Math.round(b.x1), y0: Math.round(b.y0), y1: Math.round(b.y1), behind: b.behind })));
+        mount.dataset.gateDist = rig ? (rig.pos - G.dist).toFixed(1) : '';
+        mount.dataset.canvasW = String(cw);
         mount.dataset.checkpoint = String(G.done);
         mount.dataset.correctX = correct ? correct.laneX.toFixed(1) : '';
         mount.dataset.carX = G.carX.toFixed(1);
@@ -1126,11 +1170,16 @@ export default function LifeOrderRace({ content, celebrantName, api }: StagePlay
       <div className="note">{content.instructions}</div>
 
       <div className="card" style={{ padding: 14 }}>
-        <div className="life-progress">
+        <div className="life-progress race-head">
           <span className="chip chip-teal">🏁 המסלול של {celebrantName}</span>
           <span style={{ fontWeight: 800, fontSize: 14 }}>
             תחנה {Math.min(hudDone + 1, total)} מתוך {total}
           </span>
+          {onSimpleMode && (
+            <button type="button" className="race-simple" data-testid="race-simple" onClick={onSimpleMode}>
+              מצב פשוט
+            </button>
+          )}
           <button type="button" className="race-mute" onClick={toggleMute} aria-label={muted ? 'בטל השתקה' : 'השתק'}>
             {muted ? '🔇' : '🔊'}
           </button>
@@ -1156,9 +1205,15 @@ export default function LifeOrderRace({ content, celebrantName, api }: StagePlay
               <div className="race-overlay-title">🏁 מירוץ החיים של {celebrantName}</div>
               <p className="race-overlay-text">
                 נהגו במכונית ועברו בכל פעם בשער של התחנה שקרתה <strong>הבאה</strong> בחייה — מהמוקדמת למאוחרת.
-                גרירה, חצים או הטיית הטלפון כדי לנהוג.
+                גרירה, חצים או הטיית הטלפון כדי לנהוג. המכונית מחכה עד שתיגעו במסך. קשה לכם? יש גם ״מצב פשוט״ בהקשה.
               </p>
               <button type="button" className="btn btn-coral btn-big" onClick={startRace}>התחל מירוץ 🚗</button>
+            </div>
+          )}
+          {phaseUi === 'armed' && (
+            <div className="race-hint" data-testid="race-hint" aria-live="polite">
+              <span className="race-hint-hand" aria-hidden="true">👆</span>
+              הקישו / החליקו כדי להתחיל
             </div>
           )}
           {popup && (

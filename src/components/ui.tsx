@@ -1,5 +1,13 @@
 import { useEffect, useId, useState } from 'react';
 
+/** `+15` / `-15` / `0` — the sign must never hop to the other side of the number inside Hebrew (RTL) text. */
+export const signed = (n: number): string => (n > 0 ? `+${n}` : n < 0 ? `-${Math.abs(n)}` : '+0');
+
+/** A signed (or any LTR) number isolated from the surrounding RTL text: renders "-15", never "15-". */
+export function Signed({ value, text }: { value?: number; text?: string }) {
+  return <bdi dir="ltr" className="signed-num">{text ?? signed(value ?? 0)}</bdi>;
+}
+
 export function Clapper() {
   return <div className="clapper" aria-hidden="true" />;
 }

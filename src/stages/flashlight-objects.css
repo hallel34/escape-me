@@ -130,3 +130,12 @@
   border-radius: 14px;
   padding: 12px;
 }
+
+/* a wrong / blind tap: red flash around the room + a short message under it */
+.fl-room.fl-miss { border-color: #d93a1e; box-shadow: inset 0 0 60px rgba(217, 58, 30, .55), 0 0 18px rgba(217, 58, 30, .6); }
+.fl-msg-live { min-height: 26px; margin-top: 6px; text-align: center; font-weight: 800; color: #ffb4a3; }
+@media (prefers-reduced-motion: reduce) {
+  .fl-obj.shake { animation: none; }
+}
+.fl-obj.tried { opacity: .45; filter: grayscale(1); border-color: #d93a1e; cursor: not-allowed; }
+.fl-obj.tried::after { content: "✗"; position: absolute; inset-inline-end: -2px; top: -4px; font-size: 18px; font-weight: 900; color: #ff6b4a; }

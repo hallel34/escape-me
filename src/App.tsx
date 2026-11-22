@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { GameConfig } from './types';
 import { DEMO_CONFIG } from './demo';
 import {
@@ -41,6 +41,13 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('home');
   const [banners, setBanners] = useState<Banner[]>(boot.banners);
   const [, setTick] = useState(0);
+
+  // A link pasted into an already-open tab only changes the hash: nothing is remounted, so the link would be ignored.
+  useEffect(() => {
+    const onHash = () => { if (window.location.hash.startsWith('#g=')) window.location.reload(); };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
   const demo = useMemo(() => clone(DEMO_CONFIG), []);
   const config = active === 'link' && linkGame ? linkGame : active === 'own' && own ? own : demo;

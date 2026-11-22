@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { GameConfig, StageType } from '../src/types';
 import { STAGE_ORDER_ALL } from '../src/types';
 import { DEMO_CONFIG } from '../src/demo';
-import { checkReadiness, contentIssues, findSpotConflicts } from '../src/validation';
+import { checkReadiness, contentIssues, displayName, findSpotConflicts, hasDemoMarker, stageStatus } from '../src/validation';
 
 /* minimal localStorage for the storage-layer tests */
 class MemStorage {
@@ -246,5 +246,49 @@ describe('family tree: names, ids, decoys (V10-02, V10-03)', () => {
     const g = withTree([dad, mom], ['דוד', ' מיכל ', 'השכן אבי']);
     expect(treeErrors(g)).toEqual([]);
     expect(store.parseImported(JSON.stringify(g))?.contents['family-tree'].decoys).toEqual(['דוד', ' מיכל ', 'השכן אבי']);
+  });
+});
+
+describe('v11.1 director: name, demo marker, one status for steps 4 and 5', () => {
+  it('an empty / blank name is a blocking error (the draft itself is still saved)', () => {
+    for (const n of ['', '   ']) {
+      const g = demo(); g.celebrantName = n;
+      expect(checkReadiness(g).errors.some((e) => e.path === 'celebrantName' && e.step === 0)).toBe(true);
+      expect(store.saveDraft(g, 0).ok).toBe(true);
+      expect(store.loadDraft().draft?.celebrantName).toBe(n);
+    }
+  });
+  it('a name still carrying "(דוגמה)" warns about the name AND the leftover demo content, but never blocks', () => {
+    const r = checkReadiness(demo());
+    expect(r.errors).toEqual([]);
+    expect(r.warnings.some((w) => w.path === 'celebrantName' && w.step === 0)).toBe(true);
+    expect(r.warnings.some((w) => w.stage)).toBe(true);
+  });
+  it('a plain "נועה" or a renamed game does not get the name warning', () => {
+    const g = demo(); g.celebrantName = 'נועה';
+    expect(checkReadiness(g).warnings).toEqual([]);
+    g.celebrantName = 'מאיה';
+    expect(checkReadiness(g).warnings.some((w) => w.path === 'celebrantName')).toBe(false);
+  });
+  it('displayName strips a trailing demo marker robustly', () => {
+    expect(displayName('נועה (דוגמה)')).toBe('נועה');
+    expect(displayName('  נועה   (דוגמה)  ')).toBe('נועה');
+    expect(displayName('נועה\u00a0( דוגמה )')).toBe('נועה');
+    expect(displayName('נועה (דוגמה) (דוגמה)')).toBe('נועה');
+    expect(displayName('נועה')).toBe('נועה');
+    expect(displayName('')).toBe('');
+    expect(displayName('(דוגמה) נועה')).toBe('(דוגמה) נועה'); // only a trailing marker
+    expect(hasDemoMarker('נועה (דוגמה)')).toBe(true);
+    expect(hasDemoMarker('נועה')).toBe(false);
+  });
+  it('stageStatus: step 4 and step 5 read the same verdict (demo content is never "ready")', () => {
+    const r = checkReadiness(demo());
+    for (const t of demo().stageOrder) {
+      const st = stageStatus(r, t);
+      expect(st.status).toBe('demo');
+      expect(r.warnings.some((w) => w.stage === t)).toBe(true);
+    }
+    const g = demo(); g.celebrantName = 'נועה';
+    expect(demo().stageOrder.every((t) => stageStatus(checkReadiness(g), t).status === 'ok')).toBe(true);
   });
 });

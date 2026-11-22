@@ -125,15 +125,29 @@ function LifeOrder2D({ content, celebrantName, api }: StagePlayerProps<LifeOrder
  * v3 flagship: with WebGL the stage is a real 3D car race (gates = life
  * stations). Without WebGL the original 2D path game above stays untouched.
  */
+const SIMPLE_KEY = 'escapeme.lifeorder.simple';
+const readSimple = (): boolean => { try { return sessionStorage.getItem(SIMPLE_KEY) === '1'; } catch { return false; } };
+const writeSimple = (v: boolean) => { try { sessionStorage.setItem(SIMPLE_KEY, v ? '1' : '0'); } catch { /* best effort */ } };
+
 export function Player(props: StagePlayerProps<LifeOrderContent>) {
-  if (isWebGLAvailable()) {
+  const webgl = isWebGLAvailable();
+  const [simple, setSimple] = useState<boolean>(() => !webgl || readSimple());
+  const choose = (v: boolean) => { writeSimple(v); setSimple(v); };
+  if (webgl && !simple) {
     return (
       <Suspense fallback={<div className="card pop-in" style={{ textAlign: 'center', fontWeight: 800 }}>טוען את המירוץ… 🏁</div>}>
-        <LazyLifeOrderRace {...props} />
+        <LazyLifeOrderRace {...props} onSimpleMode={() => choose(true)} />
       </Suspense>
     );
   }
-  return <LifeOrder2D {...props} />;
+  return (
+    <>
+      <LifeOrder2D {...props} />
+      {webgl && (
+        <button type="button" className="btn btn-teal life-back-race" data-testid="race-back" onClick={() => choose(false)}>🏎️ חזרה למירוץ התלת־ממדי</button>
+      )}
+    </>
+  );
 }
 
 export function Editor({ content, onChange }: StageEditorProps<LifeOrderContent>) {

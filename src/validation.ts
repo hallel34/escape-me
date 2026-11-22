@@ -178,7 +178,14 @@ export function obtainableItems(world: WorldConfig, stageOrder: StageType[]): Se
 }
 
 /** Plain name without the demo suffix, for display and `{שם}` substitution. */
-export const displayName = (name: string): string => name.replace(/\s*\(דוגמה\)\s*$/, '').trim();
+const DEMO_SUFFIX = /[\s\u00a0\u200f\u200e]*[(（[][\s\u00a0]*דוגמ[הא][\s\u00a0]*[)）\]][\s\u00a0\u200f\u200e]*$/;
+export const displayName = (name: string): string => {
+  let out = String(name ?? '').trim();
+  for (let i = 0; i < 3 && DEMO_SUFFIX.test(out); i++) out = out.replace(DEMO_SUFFIX, '').trim(); // "נועה (דוגמה) (דוגמה)" too
+  return out;
+};
+/** Does the name still carry the "(דוגמה)" template marker? */
+export const hasDemoMarker = (name: string): boolean => DEMO_SUFFIX.test(String(name ?? '').trim());
 export const NAME_VAR = '{שם}';
 /** Replace the `{שם}` variable in system / template text. Free text is never rewritten blindly. */
 export const fillVars = (text: string, celebrantName: string): string => text.split(NAME_VAR).join(displayName(celebrantName) || '…');
@@ -260,7 +267,12 @@ export function checkReadiness(c: GameConfig): Readiness {
   if (!ft.label.trim()) errors.push({ path: 'world.finalTarget.label', message: 'חסר שם ליעד הסופי.', step: 2 });
 
   // "solvable" is not "personal": demo text left behind is only a warning
-  if (name && displayName(name) !== DEMO_NAME) {
+  const demoMarker = hasDemoMarker(name);
+  if (demoMarker) {
+    warnings.push({ path: 'celebrantName', step: 0, message: `שם החוגגת עדיין "${name}" — זה שם הדוגמה. כתבו את השם האמיתי לפני ששולחים.` });
+  }
+  // a name still carrying the "(דוגמה)" marker means the whole template is untouched: warn about its text as well
+  if (name && (demoMarker || displayName(name) !== DEMO_NAME)) {
     const texts: { path: string; text: string; stage?: StageType; step: 2 | 3 }[] = [{ path: 'world.goal', text: world.goal, step: 2 }];
     order.forEach((t) => {
       const p = world.placements[t];
@@ -270,10 +282,21 @@ export function checkReadiness(c: GameConfig): Readiness {
     world.pickups.forEach((pk, i) => texts.push({ path: `world.pickups.${i}.foundText`, text: pk.foundText, step: 2 }));
     texts.filter((x) => x.text.includes(DEMO_NAME)).forEach((x) => {
       const idx = x.stage ? order.indexOf(x.stage) + 1 : 0;
-      warnings.push({ path: x.path, step: x.step, stage: x.stage, message: `${idx ? `שלב ${idx}` : x.path === 'world.goal' ? 'מטרת המשחק' : 'פריט נסתר'}: נשאר תוכן דוגמה על "${DEMO_NAME}" — כדאי להחליף בפרטים של ${displayName(name)}.` });
+      warnings.push({ path: x.path, step: x.step, stage: x.stage, message: `${idx ? `שלב ${idx}` : x.path === 'world.goal' ? 'מטרת המשחק' : 'פריט נסתר'}: נשאר תוכן דוגמה על "${DEMO_NAME}" — ${displayName(name) === DEMO_NAME ? 'כדאי להחליף בפרטי החוגגת האמיתית' : `כדאי להחליף בפרטים של ${displayName(name)}`}.` });
     });
   }
   return { errors, warnings };
+}
+
+export type StageStatus = 'bad' | 'demo' | 'ok';
+/**
+ * One verdict per stage for BOTH the content screen (step 4) and the finish screen (step 5):
+ * `bad` = a content error, `demo` = still holds demo text (any screen's warning), else `ok`.
+ */
+export function stageStatus(r: Readiness, t: StageType): { status: StageStatus; errors: Issue[]; warnings: Issue[] } {
+  const errors = r.errors.filter((e) => e.stage === t && e.step === 3);
+  const warnings = r.warnings.filter((w) => w.stage === t);
+  return { status: errors.length ? 'bad' : warnings.length ? 'demo' : 'ok', errors, warnings };
 }
 
 /** Fill `{שם}` in every string of a value (content / world objects). Only the explicit variable is touched. */
