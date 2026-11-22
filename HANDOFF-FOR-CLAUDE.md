@@ -163,3 +163,31 @@ pass conditions, places both chips, and checks a refused game on its refusal scr
 - Node: `engines` now says `^22.12.0 || ^24 || >=26` (Vitest 5 needs it). Node 20 users would need Vitest pinned to ^4 — owner's call.
 - Realism gap vs the Unreal reference video remains (low-poly kitchen/beds/doors, furniture not light-baked).
 - Passing tests do not show the game is fun; that needs people playing it.
+
+---
+
+## v11 — look of the house + director page (branch `v11-look-and-director`, 2026-11-22)
+
+**House (src/three/houseFurniture.ts new, House3D.tsx, houseDecor.ts, canvasTextures.ts).** About 30 low-poly
+Kenney models are no longer used; furniture is now procedural: panelled wardrobes and 7 oak doors with
+levers, bunk bed and double bed with bedding, full kitchen run (oven, hob, hood, marble top, light strips),
+bathroom fixtures, curtains, rugs, wall art, lamps, plants. Procedural wood/fabric/rug textures with normal
+maps. Cheap grounding: merged contact-shadow decals and skirting AO (marked `noExport`, so they never reach
+the bake). No walls/doors/lights/hotspots moved; colliders identical except one bean bag in a dead-end corner.
+Draw calls ~323 → ~249 (avg), triangles ~169k → ~200k (software-GL counting, not phone data).
+
+**Known gaps:** `tools/bake` NOT re-run — the lightmap still holds shadows of the old furniture (decals hide
+part of it); furniture is not in the bake; no real reflections (mirror/glass/TV); bedding folds are simple;
+hallway/entrance/living room were touched less (living room still uses the Poly Haven sofa/armchair).
+
+**Director page (src/components/Creator.tsx rewritten, creator/{art,HouseMap}.tsx, creator.css).** Step rail
+with 5 tappable dots, sticky bottom dock, step 2 game rows with SVG vignettes and a pick counter, step 3 with a
+top-view floor plan (tap piece → room → object), step 4 status pills, step 5 finish screen. Save/validation/share
+logic unchanged; existing test ids kept; new ids `creator-dock`, `pick-counter`, `piece-<id>`,
+`map-room-<room>`, `map-spot-<room>-<hotspot>`, `room-panel`, `place-final`.
+Not done: drag-to-reorder, QR code, `viewport-fit=cover` (safe-area inset has no effect until set in index.html).
+
+**Tests (2026-11-22, final tree):** tsc clean; lint 0; `npm test` 40/40; build OK (canvasTextures chunk 623 kB
+warning kept); `npm run test:e2e` 58 PASS; session-refresh, family-tree, demo2d (51) PASS; verify-v9, verify-v91
+PASS; look-test PASS; independent-regression.v10.1 5/5; nav3d 7/7 legs, 42.5 m, no stuck events.
+**Not tested:** physical phones, screen reader, desktop width, texture memory / FPS on low-end phones.
