@@ -226,3 +226,11 @@ reader, desktop width, file:// warning path (tests run over http), car look afte
 offline, QR code, re-bake of the lightmap for the new furniture, penalty sizes differ per stage (−15/−20/−10),
 compass shows "מוכן ✓" without a sensor, a finished game cannot re-open its end screen. About 63 unused
 Kenney GLBs and 3 textures remain in `src/assets` (never bundled; safe to delete).
+
+### v11.2 — two bugs from phone screenshots (2026-11-22, same branch)
+- **Bathroom doorway covered by tiles:** the lower-wall tile panel (houseDecor in House3D.tsx, `wainscot`) ran straight across the
+  entrance-door opening (x 5.12..6.08), so tiles hung in the doorway when the door opened. The north wall is now two panels with the
+  opening left free (UVs scaled so the tile size is unchanged). Checked by screenshot.
+- **Object from the next room offered through a wall:** in the kitchen at the hallway door the prompt offered "עץ משפחתי" (the picture is in
+  the hallway). Prompts for stages, pickups and the final target now require the player to be in that object's room, or inside a doorway
+  (< 0.6 m from a door centre). New test `tests/prompt-rooms.e2e.cjs` (kitchen side: not offered; hallway: offered). nav3d 7/7, e2e 60 PASS, unit 45/45.

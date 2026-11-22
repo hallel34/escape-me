@@ -565,13 +565,18 @@ export default function House3D(props: House3DProps) {
       normalMap: pbrTex(phSubwayNorUrl, false, 3, 1),
       roughness: 0.35,
     });
-    const wainscot = (w: number, x: number, z: number, rotY: number) => {
-      const p = new THREE.Mesh(new THREE.PlaneGeometry(w, 1.25), bathTileMat);
+    const wainscot = (w: number, x: number, z: number, rotY: number, u0 = 0, u1 = 1) => {
+      const g = new THREE.PlaneGeometry(w, 1.25);
+      const uv = g.attributes.uv as THREE.BufferAttribute; // keep the tile size when a panel is only a part of the wall
+      for (let i = 0; i < uv.count; i++) uv.setX(i, u0 + uv.getX(i) * (u1 - u0));
+      const p = new THREE.Mesh(g, bathTileMat);
       p.position.set(x, 0.625, z);
       p.rotation.y = rotY;
       scene.add(p);
     };
-    wainscot(3.1, 4.95, 2.08, 0);
+    // north wall (x 3.4..6.5): the entrance door opening is x 5.12..6.08 — no tiles across it
+    wainscot(1.72, 4.26, 2.08, 0, 0, 1.72 / 3.1);
+    wainscot(0.42, 6.29, 2.08, 0, 2.68 / 3.1, 1);
     wainscot(3.1, 4.95, 4.92, Math.PI);
     wainscot(3.0, 3.48, 3.5, Math.PI / 2);
     wainscot(3.0, 6.42, 3.5, -Math.PI / 2);
@@ -1605,7 +1610,10 @@ export default function House3D(props: House3DProps) {
           }
         }
 
-        /* nearest interactable */
+        /* nearest interactable — objects of the next room are offered only from inside the doorway, never through a wall */
+        let inDoorway = false;
+        for (const d of doorRigs) if (Math.hypot(player.x - d.cx, player.z - d.cz) < 0.6) inDoorway = true;
+        const reachable = (room: RoomId) => room === rid || inDoorway;
         let bestScore = Infinity;
         let bestTarget: Target | null = null;
         let bestText = '';
@@ -1629,7 +1637,7 @@ export default function House3D(props: House3DProps) {
         for (const spotProp of p.spots) {
           const a = anchorFor(spotProp.room, spotProp.hotspot);
           const dist = camera.position.distanceTo(tmpV.set(a.p[0], a.p[1], a.p[2]));
-          if (dist > 2.3) continue;
+          if (dist > 2.3 || !reachable(spotProp.room)) continue;
           const score = dist + (spotProp.done ? 0.6 : 0);
           if (score < bestScore) {
             bestScore = score;
@@ -1642,7 +1650,7 @@ export default function House3D(props: House3DProps) {
           if (pk.collected) continue;
           const a = anchorFor(pk.room, pk.hotspot);
           const dist = camera.position.distanceTo(tmpV.set(a.p[0], a.p[1], a.p[2]));
-          if (dist > 2.3) continue;
+          if (dist > 2.3 || !reachable(pk.room)) continue;
           if (dist < bestScore) {
             bestScore = dist;
             bestTarget = { kind: 'pickup', pk };
@@ -1655,7 +1663,7 @@ export default function House3D(props: House3DProps) {
           const ft = p.finalTarget;
           const a = anchorFor(ft.room, ft.hotspot);
           const dist = camera.position.distanceTo(tmpV.set(a.p[0], a.p[1], a.p[2]));
-          if (dist <= 2.3 && dist < bestScore) {
+          if (dist <= 2.3 && reachable(ft.room) && dist < bestScore) {
             bestScore = dist;
             bestTarget = { kind: 'final' };
             bestText = p.finalLockedReason ? `✨ 🔒 ${ft.label}` : `✨ 🎁 ${ft.label}`;
