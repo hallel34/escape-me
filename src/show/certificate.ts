@@ -44,10 +44,14 @@ export async function drawCertificate(d: CertData): Promise<Blob> {
   g.globalCompositeOperation = 'source-over'; g.fillStyle = '#4A0F1D'; for (const x of [130, W - 130]) { g.beginPath(); g.arc(x, 895, 24, 0, 7); g.fill(); }
   g.fillStyle = '#9A5A10'; g.font = body(32); g.fillText(`הפרס מתיבת ה${tierName}`, W / 2, 838);
   g.fillStyle = '#3A1D0C';
-  const words = d.prize.split(' '); const lines: string[] = ['']; g.font = disp(52);
-  for (const w of words) { const t = `${lines[lines.length - 1]} ${w}`.trim(); if (g.measureText(t).width > 700 && lines[lines.length - 1]) lines.push(w); else lines[lines.length - 1] = t; }
-  const size = lines.length > 2 ? 38 : 52; const lh = size * 1.15; const y0 = 925 - ((Math.min(3, lines.length) - 1) * lh) / 2;
-  lines.slice(0, 3).forEach((l, i) => { fit(l, size, disp, 720); g.fillText(l, W / 2, y0 + i * lh); });
+  // the largest size at which the whole prize fits: a promise is never cut
+  let size = 56; let lines: string[] = [];
+  do {
+    size -= 4; lines = ['']; g.font = disp(size);
+    for (const w of d.prize.split(/\s+/)) { const t = `${lines[lines.length - 1]} ${w}`.trim(); if (g.measureText(t).width > 700 && lines[lines.length - 1]) lines.push(w); else lines[lines.length - 1] = t; }
+  } while (size > 24 && lines.length * size > 128);
+  const lh = size * 1.15; const y0 = 925 - ((lines.length - 1) * lh) / 2;
+  lines.forEach((l, i) => { fit(l, size, disp, 720); g.fillText(l, W / 2, y0 + i * lh); });
   // numbers
   ([['ניקוד', String(d.total)], ['זמן פתרון', d.time], ['מקום בטבלה', String(d.place)]] as const).forEach(([k, v], i) => { const x = W / 2 + (1 - i) * 290; g.fillStyle = '#FFE9B0'; g.font = disp(76); g.fillText(v, x, 1130); g.fillStyle = '#E2BE86'; g.font = body(30); g.fillText(k, x, 1178); });
   g.fillStyle = 'rgba(255,240,210,.75)'; g.font = body(28); g.fillText(d.date, W / 2, 1250);

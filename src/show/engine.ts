@@ -37,7 +37,13 @@ export const COINS: CoinSpot[] = [
 export const AVATARS = ['🦊', '🦁', '🐼', '🦄', '🐯', '🐸', '🦉', '🐙'] as const;
 export interface PlayerId { name: string; avatar: number }
 export const NAME_MAX = 14;
-export const cleanName = (s: unknown): string => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) : '');
+export const cleanName = (s: unknown): string => {
+  if (typeof s !== 'string') return '';
+  let out = '';
+  // cut between whole characters, never inside a family emoji
+  for (const { segment } of new Intl.Segmenter('he').segment(s.replace(/\s+/g, ' ').trim())) { if (out.length + segment.length > NAME_MAX) break; out += segment; }
+  return out.trim();
+};
 const cleanAvatar = (n: unknown): number => (Number.isInteger(n) && (n as number) >= 0 && (n as number) < AVATARS.length ? (n as number) : 0);
 
 export type Power = 'hint' | 'shield' | 'boost' | 'coins';
@@ -63,6 +69,9 @@ export interface ShowState {
   /** which of the three boxes was opened after each stage */
   boxes: Partial<Record<StageType, number>>;
   stages: Partial<Record<StageType, StageShow>>;
+  /** frozen when the final target opens: visiting the league or refreshing never changes a finished run */
+  outcome?: { entry: LeagueEntry; tally: Tally };
+  chest?: boolean;
 }
 
 export const newShow = (player: PlayerId, seed = Math.floor(Math.random() * 0x7fffffff)): ShowState => ({
@@ -84,7 +93,9 @@ export function readShow(raw: unknown): ShowState {
     streakBonus: num(r.streakBonus), boostBonus: num(r.boostBonus),
     powers: { hint: num(r.powers?.hint, 9), shield: num(r.powers?.shield, 9), boost: num(r.powers?.boost, 9) },
     boxes: r.boxes && typeof r.boxes === 'object' ? r.boxes : {},
-    stages: r.stages && typeof r.stages === 'object' ? r.stages : {},
+    stages: Object.fromEntries(Object.entries(r.stages && typeof r.stages === 'object' ? r.stages : {}).filter(([, v]) => !!v && typeof v === 'object')
+      .map(([k, v]) => [k, { stars: Math.min(3, Math.max(1, num(v.stars))) as 1 | 2 | 3, mistakes: num(v.mistakes), hints: num(v.hints) }])),
+    ...(r.outcome && typeof r.outcome.entry?.id === 'string' && Array.isArray(r.outcome.entry.scores) && Array.isArray(r.outcome.tally?.medals) && Number.isFinite(r.outcome.tally.stars) && num(r.outcome.tally.maxStars) <= 15 ? { outcome: r.outcome, chest: !!r.chest } : {}),
   };
 }
 
@@ -115,7 +126,7 @@ export function applyPower(s: ShowState, p: Power): ShowState {
 /* ---- medals ---- */
 export type MedalId = 'no-hints' | 'no-mistakes' | 'flash' | 'streak' | 'legend' | 'coins' | 'stars' | 'rival';
 export const MEDALS: { id: MedalId; emoji: string; title: string; text: string }[] = [
-  { id: 'no-hints', emoji: '🕵️', title: 'ראש של בלש', text: 'סיימתם בלי לשלם על רמזים' },
+  { id: 'no-hints', emoji: '🕵️', title: 'ראש של בלש', text: 'לא איבדתם נקודות על רמזים' },
   { id: 'no-mistakes', emoji: '💎', title: 'חלק כמו יהלום', text: 'אפס טעויות בכל המשחק' },
   { id: 'flash', emoji: '⚡', title: 'ברק', text: 'שלב אחד בפחות מ־20 שניות' },
   { id: 'streak', emoji: '🔥', title: 'על הגל', text: 'רצף של 5 תשובות נכונות' },
@@ -132,18 +143,20 @@ export interface Tally {
 export function tally(results: StageResult[], s: ShowState, rivalTotal: number | null): Tally {
   const stagePoints = results.reduce((a, r) => a + r.score, 0);
   const seconds = results.reduce((a, r) => a + r.seconds, 0);
-  const info = results.map((r) => s.stages[r.type] ?? { stars: 1 as const, mistakes: 1, hints: 1 });
+  // stages finished before v12: hints are known, mistakes are not, so they earn stars but no 'perfect' medals
+  const known = results.every((r) => s.stages[r.type]);
+  const info = results.map((r) => s.stages[r.type] ?? { stars: starsFor(0, r.hintsUsed), mistakes: 0, hints: r.hintsUsed });
   const stars = info.reduce((a, i) => a + i.stars, 0);
   const coins = purse(s);
   const medals: MedalId[] = [];
   if (results.length > 0) {
     if (info.every((i) => i.hints === 0)) medals.push('no-hints');
-    if (info.every((i) => i.mistakes === 0)) medals.push('no-mistakes');
+    if (known && info.every((i) => i.mistakes === 0)) medals.push('no-mistakes');
     if (results.some((r) => r.seconds < Math.min(20, PAR_SECONDS[r.type] / 2))) medals.push('flash');
     if (s.bestStreak >= 5) medals.push('streak');
     if (s.bestStreak >= 15) medals.push('legend');
     if (s.coins.length === COINS.length) medals.push('coins');
-    if (stars === results.length * 3) medals.push('stars');
+    if (known && stars === results.length * 3) medals.push('stars');
   }
   const sum = () => stagePoints + s.streakBonus + s.boostBonus + coins * COIN_POINTS + medals.length * MEDAL_POINTS;
   if (results.length > 0 && rivalTotal !== null && sum() > rivalTotal) medals.push('rival');
@@ -226,7 +239,13 @@ export function decodeResult(gid: string, text: string): { ok: true; entry: Leag
 
 export const rank = (list: LeagueEntry[]): LeagueEntry[] => [...list].sort((a, b) => b.total - a.total || a.seconds - b.seconds || a.at - b.at);
 
+/** used only when the browser blocks storage, so the league still works until the page is closed */
+const memory = new Map<string, LeagueEntry[]>();
+function store(gid: string, league: LeagueEntry[]): boolean {
+  try { localStorage.setItem(LEAGUE_PREFIX + gid, JSON.stringify(league)); memory.delete(gid); return true; } catch { memory.set(gid, league); return false; }
+}
 export function loadLeague(gid: string): LeagueEntry[] {
+  const m = memory.get(gid); if (m) return m;
   try {
     const raw = JSON.parse(localStorage.getItem(LEAGUE_PREFIX + gid) || '[]') as unknown;
     if (!Array.isArray(raw)) return [];
@@ -237,11 +256,11 @@ export function loadLeague(gid: string): LeagueEntry[] {
 export function addToLeague(gid: string, entries: LeagueEntry[]): { league: LeagueEntry[]; saved: boolean } {
   const cur = loadLeague(gid);
   const league = rank([...cur, ...entries.filter((e) => !cur.some((c) => c.id === e.id))]).slice(0, LEAGUE_MAX);
-  try { localStorage.setItem(LEAGUE_PREFIX + gid, JSON.stringify(league)); return { league, saved: true }; } catch { return { league, saved: false }; }
+  return { league, saved: store(gid, league) };
 }
 export function removeFromLeague(gid: string, id: string): LeagueEntry[] {
   const league = loadLeague(gid).filter((e) => e.id !== id);
-  try { localStorage.setItem(LEAGUE_PREFIX + gid, JSON.stringify(league)); } catch { /* storage blocked: nothing was stored either */ }
+  store(gid, league);
   return league;
 }
 

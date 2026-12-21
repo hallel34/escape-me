@@ -94,7 +94,9 @@ export interface ShowConfig { bronze?: string; silver?: string; gold?: string; c
 
 export interface GameConfig { celebrantName: string; showAnswers: boolean; stageOrder: StageType[]; contents: Record<StageType, StageContent>; world?: WorldConfig; show?: ShowConfig; }
 
-export interface StageApi { addPoints(n:number): void; finish(): void; feedback(kind: 'good' | 'bad'): void; }
+export interface StageApi { addPoints(n:number): void; finish(): void; feedback(kind: 'good' | 'bad'): void;
+  /** the stage starts over by itself (e.g. race <-> simple mode): bonuses earned so far are dropped, mistakes stay */
+  restart?(): void; }
 
 export interface StagePlayerProps<C> { content: C; celebrantName: string; api: StageApi; }
 

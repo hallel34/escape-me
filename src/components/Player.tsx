@@ -16,15 +16,15 @@ import { tapProps } from '../lib/tap';
 import { resetHousePose } from '../three/housePose';
 import '../world/world-ui.css';
 import type { LeagueEntry, Power, ShowState } from '../show/engine';
-import { BOOST_POINTS, COINS, HINT_COINS, STREAK_EVERY, STREAK_POINTS, addToLeague, applyPower, cleanName, loadLeague, makeEntry, newShow, purse, readShow, removeFromLeague, starsFor, tally } from '../show/engine';
+import { BOOST_POINTS, COINS, HINT_COINS, STREAK_EVERY, STREAK_POINTS, addToLeague, applyPower, cleanName, loadLeague, makeEntry, newShow, purse, readShow, removeFromLeague, starsFor, tally, tierFor } from '../show/engine';
 import { BoxPick, Duel, Finale, LeagueScreen, MuteButton, PlayerCard, PopLayer, RivalBanner, RulesCard, StageStars, StatusStrip, TitleCard, starsReason } from '../show/parts';
 import type { Pop } from '../show/parts';
-import { Coin } from '../show/art';
+import { Chest, Coin } from '../show/art';
 import { sfx } from '../lib/sfx';
 
 const House3D = lazy(() => import('../three/House3D'));
 
-type Phase = 'league' | 'intro' | 'permissions' | 'house' | 'playing' | 'inroom' | 'stage-done' | 'final';
+type Phase = 'league' | 'box' | 'intro' | 'permissions' | 'house' | 'playing' | 'inroom' | 'stage-done' | 'final';
 type PermStatus = 'unknown' | 'ok' | 'warn';
 
 /* Scoring, per stage (see api.finish): score = max(0, 200 + speed bonus (0..100) + points earned in the stage - 50 * hints).
@@ -53,7 +53,9 @@ export default function Player({ config, onBack, openLeague = false, challengerI
   const saved = useMemo<SessionState | null>(() => loadSession(gid), [gid]);
   /** the stored run was wiped (restart / next player): there is nothing left to continue */
   const [wiped, setWiped] = useState(false);
-  const resumable = !wiped && !!saved && !saved.finished && saved.results.length + saved.inventory.length + Object.keys(saved.carry).length > 0;
+  const resumable = !wiped && !!saved && !saved.finished && saved.results.length + saved.inventory.length + Object.keys(saved.carry).length + (saved.show?.coins?.length ?? 0) > 0;
+  /** a finished run whose prize screen can be opened again (refresh, or back from the share sheet) */
+  const claim = useMemo(() => (saved?.finished ? readShow(saved.show) : null), [saved]);
   const [phase, setPhase] = useState<Phase>(openLeague ? 'league' : 'intro');
   const [stageIdx, setStageIdx] = useState(0);
   const [results, setResults] = useState<StageResult[]>(() => (saved && !saved.finished ? saved.results.filter((r) => config.stageOrder.includes(r.type)) : []));
@@ -95,6 +97,7 @@ export default function Player({ config, onBack, openLeague = false, challengerI
   const pickRival = useCallback((l: LeagueEntry[]) => l.find((e) => e.id === challengerId) ?? l[0] ?? null, [challengerId]);
   const [rival, setRival] = useState<LeagueEntry | null>(() => pickRival(league));
   const [myEntry, setMyEntry] = useState<LeagueEntry | null>(null);
+  const [boxFor, setBoxFor] = useState<StageType | null>(null);
   const [liveStreak, setLiveStreak] = useState(0);
   const [pop, setPop] = useState<Pop | null>(null);
   const popTimer = useRef(0);
@@ -109,8 +112,8 @@ export default function Player({ config, onBack, openLeague = false, challengerI
   const streakRef = useRef(0);
   const streakPendingRef = useRef(0);
   const streakPeakRef = useRef(0);
-  const lastBadRef = useRef({ at: 0, streak: 0 });
-  const shieldAtRef = useRef(0);
+  /** everything a stage reports in one tap is ONE mistake: absorbed as a whole or counted as a whole */
+  const burstRef = useRef<'none' | 'absorbed' | 'counted'>('none');
   /** set once when the final target opens: the same run is always the same league entry */
   const finalAtRef = useRef(0);
 
@@ -259,19 +262,21 @@ export default function Player({ config, onBack, openLeague = false, challengerI
     if (phase !== 'final') return;
     setFinished(true);
     releaseSession();
+    if (showRef.current.outcome) { setMyEntry(showRef.current.outcome.entry); return; } // back from the league or after a refresh: nothing is recomputed
     const t = tally(resultsRef.current, showRef.current, rival?.total ?? null);
     const entry = makeEntry(lid, {
       name: cleanName(showRef.current.player.name) || 'אורחים', avatar: showRef.current.player.avatar, total: t.total, seconds: t.seconds, stars: t.stars, coins: t.coins, medals: t.medals.length,
       scores: config.stageOrder.map((s) => resultsRef.current.find((r) => r.type === s)?.score ?? 0), at: finalAtRef.current,
     });
     const l = addToLeague(lid, [entry]);
+    patchShow({ outcome: { entry, tally: t } });
     setMyEntry(entry); setLeague(l.league);
     if (!l.saved) setNotice('💾 הדפדפן חוסם שמירה, ולכן התוצאה לא תישאר בטבלה אחרי סגירת הדף.');
     const fire = (x: number, delay: number) => window.setTimeout(() => {
-      try { void confetti({ particleCount: 90, spread: 75, origin: { x, y: 0.6 } }); } catch { /* ignore */ }
+      try { void confetti({ disableForReducedMotion: true, particleCount: 90, spread: 75, origin: { x, y: 0.6 } }); } catch { /* ignore */ }
     }, delay);
     fire(0.3, 0); fire(0.7, 250); fire(0.5, 500);
-  }, [phase, releaseSession, lid, config.stageOrder, rival]);
+  }, [phase, releaseSession, lid, config.stageOrder, rival, patchShow]);
 
   const resetStage = useCallback(() => {
     pointsRef.current = 0; penaltyRef.current = 0; hintsRef.current = 0; elapsedRef.current = 0; finishedRef.current = false;
@@ -349,16 +354,17 @@ export default function Player({ config, onBack, openLeague = false, challengerI
 
   const api: StageApi = useMemo(() => ({
     addPoints: (n: number) => {
-      if (n < 0 && showRef.current.powers.shield > 0) {
+      const mark = (b: 'absorbed' | 'counted') => { burstRef.current = b; queueMicrotask(() => { burstRef.current = 'none'; }); };
+      if (n < 0 && burstRef.current === 'absorbed') return;
+      if (n < 0 && burstRef.current === 'none' && showRef.current.powers.shield > 0) {
         // the shield eats this mistake: no points lost, no star lost, and the streak stands
-        patchShow({ powers: { ...showRef.current.powers, shield: showRef.current.powers.shield - 1 }, ...(Date.now() - lastBadRef.current.at < 60 ? { streak: lastBadRef.current.streak } : {}) });
-        if (Date.now() - lastBadRef.current.at < 60) streakRef.current = lastBadRef.current.streak;
-        shieldAtRef.current = Date.now();
+        patchShow({ powers: { ...showRef.current.powers, shield: showRef.current.powers.shield - 1 } });
+        mark('absorbed');
         flash('shield', '🛡️ המגן ספג את הטעות!');
         persistNow();
         return;
       }
-      if (n < 0) mistakesRef.current += 1;
+      if (n < 0 && burstRef.current === 'none') { mistakesRef.current += 1; mark('counted'); }
       pointsRef.current += n; setStagePoints(pointsRef.current);
       // a penalty is stored at once; a bonus is never banked, so it cannot be earned twice
       if (n < 0) { penaltyRef.current += n; setPenaltyShown(penaltyRef.current); persistNow(); }
@@ -373,10 +379,14 @@ export default function Player({ config, onBack, openLeague = false, challengerI
         return;
       }
       sfx.bad();
-      if (Date.now() - shieldAtRef.current < 60) return; // this mistake was absorbed by the shield
-      lastBadRef.current = { at: Date.now(), streak: showRef.current.streak };
+      if (burstRef.current !== 'counted') return; // absorbed by the shield, or only a nudge that cost nothing
       streakRef.current = 0; setLiveStreak(0);
       if (showRef.current.streak) patchShow({ streak: 0 });
+    },
+    restart: () => {
+      if (finishedRef.current) return;
+      pointsRef.current = penaltyRef.current; setStagePoints(pointsRef.current);
+      streakRef.current = showRef.current.streak; streakPendingRef.current = 0; streakPeakRef.current = 0; setLiveStreak(streakRef.current);
     },
     finish: () => {
       if (finishedRef.current) return;
@@ -433,6 +443,13 @@ export default function Player({ config, onBack, openLeague = false, challengerI
     buzz(15);
   };
 
+  const reopenPrize = () => {
+    if (!saved || !claim?.outcome) return;
+    resultsRef.current = saved.results; inventoryRef.current = saved.inventory; takenPickupsRef.current = saved.takenPickups; itemNotesRef.current = saved.itemNotes;
+    playSecondsRef.current = saved.playSeconds; gameFinishedRef.current = true;
+    setResults(saved.results); setInventory(saved.inventory); setTakenPickups(saved.takenPickups); setItemNotes(saved.itemNotes); setFinished(true);
+    patchShow(claim); setPhase('final'); window.scrollTo(0, 0);
+  };
   const restart = () => { startedRef.current = false; wipeProgress(); setPhase('intro'); };
   const nextPlayer = () => { patchShow({ player: { name: '', avatar: (showRef.current.player.avatar + 1) % 8 } }); restart(); window.scrollTo(0, 0); };
   /** leave an unfinished stage for the house — the session and the stage's penalties stay */
@@ -490,10 +507,19 @@ export default function Player({ config, onBack, openLeague = false, challengerI
     </>
   );
 
+  /** a stage whose surprise box was not opened yet (refresh or "back to the house" before choosing) */
+  const pendingBox = allStagesDone ? undefined : results.find((r) => show.stages[r.type] && show.boxes[r.type] === undefined)?.type;
+  const boxPick = (t: StageType) => <BoxPick key={t} show={show} stageIndex={config.stageOrder.indexOf(t)} picked={show.boxes[t]} onPick={(i: number, p: Power) => { const s = showRef.current; if (s.boxes[t] === undefined) patchShow({ ...applyPower(s, p), boxes: { ...s.boxes, [t]: i } }); }} />;
+  const boxButton = pendingBox ? <button type="button" className="house3d-inv-chip sh-pill sh-boxchip" data-testid="pending-box" onClick={() => { setBoxFor(pendingBox); setPhase('box'); }}>🎁 קופסה מחכה לכם</button> : null;
+
+  if (phase === 'box' && boxFor) {
+    return <div className="sh-screen screen-enter"><Clapper />{boxPick(boxFor)}<button type="button" className="btn btn-teal btn-big" onClick={() => setPhase('house')}>🏠 חזרה לבית</button></div>;
+  }
+
   if (phase === 'league') {
     return (
       <LeagueScreen config={config} gid={lid} celebrant={leagueName} league={league}
-        onAdd={(e) => { const l = addToLeague(lid, [e]).league; setLeague(l); setRival(pickRival(l)); }}
+        onAdd={(e) => { const l = addToLeague(lid, [e]); setLeague(l.league); setRival(pickRival(l.league)); return l.saved; }}
         onRemove={(e) => { if (window.confirm(`להסיר את ${e.name} מהטבלה?`)) { const l = removeFromLeague(lid, e.id); setLeague(l); setRival(pickRival(l)); } }}
         onBack={() => { if (myEntry) setPhase('final'); else if (openLeague) onBack(); else setPhase('intro'); }}
         onPlay={() => { if (myEntry) nextPlayer(); else setPhase('intro'); }} />
@@ -505,7 +531,8 @@ export default function Player({ config, onBack, openLeague = false, challengerI
       <div className="screen-enter" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <Clapper />
         <ScreenTitle emoji="🎬" title={`המשחק של ${celeb}`} subtitle="תיבת בריחה דיגיטלית · הרפתקה בבית" />
-        {resumable ? null : <PlayerCard name={show.player.name} avatar={show.player.avatar} onChange={(name, avatar) => patchShow({ player: { name, avatar } })} />}
+        {claim?.outcome && !wiped ? <button type="button" className="sh-claim" data-testid="reopen-prize" onClick={reopenPrize}><Chest tier={tierFor(claim.outcome.tally.stars)} open={!!claim.chest} /><span>{claim.outcome.entry.name} כבר בסוף!<br />חזרה לתיבת הפרס ולתעודה</span></button> : null}
+        <PlayerCard name={show.player.name} avatar={show.player.avatar} onChange={(name, avatar) => patchShow({ player: { name, avatar } })} />
         {rival ? <RivalBanner rival={rival} challenge={rival.id === challengerId} /> : null}
         <div className="card" style={{ border: '2.5px solid var(--gold)' }}>
           <h2 className="section-title">🎯 המטרה</h2>
@@ -604,6 +631,7 @@ export default function Player({ config, onBack, openLeague = false, challengerI
     return (
       <div className={webglOk ? undefined : 'screen-enter'} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {use3D ? null : <div className="sh-stagebar"><StatusStrip show={show} coins={purse(show)} /><MuteButton className="sh-round sh-round-s" /></div>}
+        {use3D ? null : boxButton}
         {use3D ? null : inventoryBar}
         <PopLayer pop={pop} />
         {use3D ? (
@@ -623,7 +651,7 @@ export default function Player({ config, onBack, openLeague = false, challengerI
               onInspectItem={setInspect}
               coins={show.coins}
               onCoin={takeCoin}
-              hudExtra={<><span className="house3d-inv-chip house3d-coins" data-testid="coin-count"><Coin size={17} /> <b>{purse(show)}</b><small>{show.coins.length}/{COINS.length}</small></span></>}
+              hudExtra={<><span className="house3d-inv-chip house3d-coins" data-testid="coin-count"><Coin size={17} /> <b>{purse(show)}</b><small>{show.coins.length}/{COINS.length}</small></span>{boxButton}</>}
               soundButton={<MuteButton className="house3d-exit" />}
               onSwitch2D={() => setPrefer2D(true)}
             />
@@ -737,7 +765,7 @@ export default function Player({ config, onBack, openLeague = false, challengerI
           <p>⏱ זמן: {fmt(lastResult.seconds)} · 💡 רמזים: {lastResult.hintsUsed}</p>
           {rival ? <Duel rival={rival} config={config} results={results} last={lastResult} /> : null}
         </div>
-        {allStagesDone ? null : <BoxPick show={show} stageIndex={config.stageOrder.indexOf(lastResult.type)} picked={show.boxes[lastResult.type]} onPick={(i: number, p: Power) => { const s = showRef.current; if (s.boxes[lastResult.type] === undefined) patchShow({ ...applyPower(s, p), boxes: { ...s.boxes, [lastResult.type]: i } }); }} />}
+        {allStagesDone ? null : boxPick(lastResult.type)}
         <div className="card" style={{ textAlign: 'center' }}>
           {grantedItem ? (
             <div className="note" style={{ textAlign: 'center' }}><strong>🎒 קיבלתם לתיק:</strong> {grantedItem.emoji} {grantedItem.label}</div>
@@ -762,12 +790,12 @@ export default function Player({ config, onBack, openLeague = false, challengerI
   }
 
   // final
-  const finalTally = tally(results, show, rival?.total ?? null);
+  const finalTally = show.outcome?.tally ?? tally(results, show, rival?.total ?? null);
   return (
     <div className="screen-enter" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <Clapper />
       <ScreenTitle emoji="🏆" title="פתחתם את היעד הסופי!" subtitle={`סיימתם את תיבת הבריחה של ${celeb}`} />
-      {myEntry ? <Finale config={config} gid={lid} celebrant={leagueName} tally={finalTally} me={myEntry} league={league} onLeague={() => { setPhase('league'); window.scrollTo(0, 0); }} onNext={nextPlayer} /> : null}
+      {myEntry ? <Finale config={config} gid={lid} celebrant={leagueName} tally={finalTally} me={myEntry} league={league} opened={!!show.chest} onOpened={() => patchShow({ chest: true })} onLeague={() => { setPhase('league'); window.scrollTo(0, 0); }} onNext={nextPlayer} /> : null}
       <div className="card" style={{ textAlign: 'center' }}>
         <p style={{ fontWeight: 800, fontSize: 19 }}>🎉 פתחתם את: {world.finalTarget.label} — כל הכבוד!</p>
         <p className="muted" style={{ margin: 0 }}>נקודות מהשלבים (לפני בונוסים)</p>

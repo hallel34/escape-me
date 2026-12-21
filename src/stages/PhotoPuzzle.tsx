@@ -142,13 +142,17 @@ export function Player({ content, api }: StagePlayerProps<PhotoPuzzleContent>) {
 
   const goPuzzle = () => { stopStream(); setStep('puzzle'); };
 
+  const rewardedRef = useRef(false);
   const handleSample = async (src: string) => {
+    if (rewardedRef.current) return; // the colour mission pays once
     setPhase('checking');
     try {
       const img = await loadImage(src);
       const { ok, sampled } = analyzeImage(img, content.targetColor);
       setSampledHex(sampled.hex);
+      if (rewardedRef.current) return;
       if (ok) {
+        rewardedRef.current = true;
         api.addPoints(40);
         api.feedback('good');
         setFeedbackMsg('🎨 צבע נכון!');

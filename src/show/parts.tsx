@@ -54,7 +54,7 @@ export function RivalBanner({ rival, challenge }: { rival: LeagueEntry; challeng
   return (
     <div className="sh-rival" data-testid="rival">
       <Avatar i={rival.avatar} size={46} crown />
-      <div><strong>{challenge ? `${rival.name} מאתגרים אתכם!` : `השיא שצריך לשבור: ${rival.name}`}</strong><span>{rival.total} נקודות · {rival.stars} כוכבים · {mmss(rival.seconds)}</span></div>
+      <div><strong>{challenge ? `אתגר מאת ${rival.name}!` : `השיא שצריך לשבור: ${rival.name}`}</strong><span>{rival.total} נקודות · {rival.stars} כוכבים · {mmss(rival.seconds)}</span></div>
     </div>
   );
 }
@@ -107,7 +107,7 @@ export function Duel({ rival, config, results, last }: { rival: LeagueEntry; con
   return (
     <div className={`sh-duel ${d > 0 ? 'up' : d < 0 ? 'down' : ''}`} data-testid="duel">
       <Avatar i={rival.avatar} size={38} />
-      <div><strong>{d > 0 ? `אתם מובילים על ${rival.name} ב־${d}!` : d < 0 ? `${rival.name} לפניכם ב־${-d}. אפשר להשיג!` : `תיקו מול ${rival.name}!`}</strong><span>בשלב הזה: אתם {last.score}, {rival.name} {at(last.type)}</span></div>
+      <div><strong>{d > 0 ? `אתם מובילים על ${rival.name} ב־${d}!` : d < 0 ? `היתרון של ${rival.name}: ${-d}. אפשר להשיג!` : `תיקו מול ${rival.name}!`}</strong><span>בשלב הזה: אתם {last.score}, {rival.name} {at(last.type)}</span></div>
     </div>
   );
 }
@@ -125,7 +125,7 @@ export function BoxPick({ show, stageIndex, picked, onPick }: { show: ShowState;
           </button>
         ))}
       </div>
-      <p aria-live="polite">{picked === undefined ? 'באחת מהן מחכה כוח לשלב הבא' : POWER_META[boxes[picked]].text}</p>
+      <p aria-live="polite">{picked === undefined ? 'בכל קופסה מחכה משהו אחר לשלבים הבאים' : POWER_META[boxes[picked]].text}</p>
     </section>
   );
 }
@@ -157,7 +157,7 @@ export const canLink = (): boolean => typeof window !== 'undefined' && window.lo
 /** Message with a playable link (or, when opened from a file, just the result code). */
 export function challengeMessage(config: GameConfig, gid: string, mine: LeagueEntry, league: LeagueEntry[], celebrant: string): string {
   const code = encodeResult(gid, mine);
-  const head = `${AVATARS[mine.avatar]} ${mine.name}: ${mine.total} נקודות ו־${mine.stars} כוכבים בתיבת הבריחה של ${celebrant}. מי עוקפים?`;
+  const head = `${AVATARS[mine.avatar]} ${mine.name}: ${mine.total} נקודות ו־${mine.stars} כוכבים בתיבת הבריחה של ${celebrant}. מי יעקוף?`;
   if (!canLink()) return `${head}\nקוד התוצאה להדבקה בטבלת האלופים:\n${code}`;
   const others = rank(league).filter((e) => e.id !== mine.id).slice(0, 5).map((e) => encodeResult(gid, e));
   return `${head}\n${window.location.href.split('#')[0]}#g=${encodeConfig(stripHeavy(config))}&r=${[code, ...others].join('~')}`;
@@ -166,22 +166,23 @@ export const shareNote = (r: 'shared' | 'copied' | 'failed' | 'cancelled'): stri
 
 export function LeagueScreen({ config, gid, celebrant, league, onAdd, onRemove, onBack, onPlay }: {
   config: GameConfig; gid: string; celebrant: string; league: LeagueEntry[];
-  onAdd: (e: LeagueEntry) => void; onRemove: (e: LeagueEntry) => void; onBack: () => void; onPlay: () => void;
+  onAdd: (e: LeagueEntry) => boolean; onRemove: (e: LeagueEntry) => void; onBack: () => void; onPlay: () => void;
 }) {
   const [code, setCode] = useState(''); const [msg, setMsg] = useState<string | null>(null); const [big, setBig] = useState(false);
   const add = () => {
     const r = decodeResult(gid, code);
     if (!r.ok) { setMsg(r.reason === 'other-game' ? 'זו תוצאה של משחק אחר (או של גרסה ערוכה שלו).' : 'זה לא קוד תוצאה תקין. העתיקו את ההודעה המלאה והדביקו שוב.'); return; }
     if (league.some((e) => e.id === r.entry.id)) { setMsg(`${r.entry.name} כבר בטבלה.`); return; }
-    onAdd(r.entry); setCode(''); setMsg(`${r.entry.name} נכנסו לטבלה עם ${r.entry.total} נקודות ✓`); sfx.streak();
+    setCode(''); setMsg(onAdd(r.entry) ? `${r.entry.name} בטבלה עם ${r.entry.total} נקודות ✓` : 'נוסף לטבלה, אבל הדפדפן חוסם שמירה: אחרי סגירת הדף זה יימחק.'); sfx.streak();
   };
   const board = (<>
     {league.length ? <Podium league={league} /> : <div className="sh-empty"><Trophy size={92} /><p>הגביע עוד מחכה. מי ראשונים?</p></div>}
-    {league.length ? <p className="sh-champ">פרס האלופים: <strong>{prizeText(config, 'champion', celebrant)}</strong></p> : null}
+    {league.length && config.show?.champion ? <p className="sh-champ">פרס האלופים: <strong>{prizeText(config, 'champion', celebrant)}</strong></p> : null}
   </>);
+  const closeBig = () => { setBig(false); if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined); };
   if (big) return (
-    <div className="sh-big" role="dialog" aria-modal="true" aria-label="טבלת האלופים על מסך גדול" data-testid="big-screen">
-      <button type="button" className="sh-big-x" onClick={() => { setBig(false); if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined); }}>✕ סגירה</button>
+    <div className="sh-big" onKeyDown={(e) => { if (e.key === 'Escape') closeBig(); }} role="dialog" aria-modal="true" aria-label="טבלת האלופים על מסך גדול" data-testid="big-screen">
+      <button type="button" className="sh-big-x" autoFocus onClick={closeBig}>✕ סגירה</button>
       <h1>טבלת האלופים של {celebrant}</h1>
       <div className="sh-big-cols"><div>{board}</div>{league.length > 3 ? <LeagueTable league={league.slice(0, 10)} from={3} /> : null}</div>
     </div>
@@ -207,18 +208,21 @@ export function LeagueScreen({ config, gid, celebrant, league, onAdd, onRemove, 
 }
 
 /* ---------------- finale ---------------- */
-export function Finale({ config, gid, celebrant, tally: t, me, league, onLeague, onNext }: {
-  config: GameConfig; gid: string; celebrant: string; tally: Tally; me: LeagueEntry; league: LeagueEntry[]; onLeague: () => void; onNext: () => void;
+export function Finale({ config, gid, celebrant, tally: t, me, league, opened, onOpened, onLeague, onNext }: {
+  config: GameConfig; gid: string; celebrant: string; tally: Tally; me: LeagueEntry; league: LeagueEntry[];
+  /** the chest was already opened in this run (back from the league, or after a refresh) */
+  opened: boolean; onOpened: () => void; onLeague: () => void; onNext: () => void;
 }) {
   const tier = tierFor(t.stars); const prize = prizeText(config, tier, celebrant);
-  const [knocks, setKnocks] = useState(0); const [note, setNote] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const [knocks, setKnocks] = useState(opened ? 3 : 0); const [note, setNote] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   const open = knocks >= 3; const place = league.findIndex((e) => e.id === me.id) + 1 || league.filter((e) => e.total > me.total).length + 1;
   const prizeRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => { sfx.fanfare(); }, []);
+  useEffect(() => { if (!opened) sfx.fanfare(); /* once, on arrival */ // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const knock = () => {
     if (open) return;
     const n = knocks + 1; setKnocks(n); sfx.knock(n); buzz(n === 3 ? [40, 40, 120] : 40);
-    if (n === 3) { sfx.fanfare(); boom({ particleCount: 140, spread: 100, startVelocity: 46, origin: { y: 0.5 } }); window.setTimeout(() => boom({ particleCount: 90, spread: 130, shapes: ['star'], origin: { y: 0.45 } }), 260); }
+    if (n === 3) { onOpened(); sfx.fanfare(); boom({ particleCount: 140, spread: 100, startVelocity: 46, origin: { y: 0.5 } }); window.setTimeout(() => boom({ particleCount: 90, spread: 130, shapes: ['star'], origin: { y: 0.45 } }), 260); }
   };
   const next = tier === 'gold' ? null : tier === 'silver' ? 'gold' : 'silver';
   const cert = async () => {
@@ -262,7 +266,7 @@ export function Finale({ config, gid, celebrant, tally: t, me, league, onLeague,
         <h2>טבלת האלופים</h2>
         <Podium league={league} me={me.id} />
         {place > 3 ? <LeagueTable league={league.slice(0, place)} from={place - 1} me={me.id} /> : null}
-        <p className="sh-champ">פרס האלופים: <strong>{prizeText(config, 'champion', celebrant)}</strong></p>
+        {config.show?.champion ? <p className="sh-champ">פרס האלופים: <strong>{prizeText(config, 'champion', celebrant)}</strong></p> : null}
         <button type="button" className="btn btn-coral btn-big" data-testid="challenge" onClick={() => { void shareText(challengeMessage(config, gid, me, league, celebrant)).then((r) => setNote(shareNote(r))); }}>🥊 אתגרו חברים לנצח אתכם</button>
         <button type="button" className="btn btn-teal btn-big" data-testid="next-player" onClick={onNext}>השחקנים הבאים, בבקשה</button>
         <button type="button" className="btn btn-ghost btn-big" onClick={onLeague}>לטבלה המלאה</button>

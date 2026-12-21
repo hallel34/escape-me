@@ -49,6 +49,7 @@ function LifeOrder2D({ content, celebrantName, api }: StagePlayerProps<LifeOrder
       setCarDisplayIdx(displayIdx);
       const nextCount = doneCount + 1;
       setDoneCount(nextCount);
+      api.addPoints(30); // same reward as a gate in the 3D race: both land in one league
       api.feedback('good');
       if (nextCount >= total) {
         setCompleted(true);
@@ -132,7 +133,7 @@ const writeSimple = (v: boolean) => { try { sessionStorage.setItem(SIMPLE_KEY, v
 export function Player(props: StagePlayerProps<LifeOrderContent>) {
   const webgl = isWebGLAvailable();
   const [simple, setSimple] = useState<boolean>(() => !webgl || readSimple());
-  const choose = (v: boolean) => { writeSimple(v); setSimple(v); };
+  const choose = (v: boolean) => { writeSimple(v); props.api.restart?.(); setSimple(v); };
   if (webgl && !simple) {
     return (
       <Suspense fallback={<div className="card pop-in" style={{ textAlign: 'center', fontWeight: 800 }}>טוען את המירוץ… 🏁</div>}>

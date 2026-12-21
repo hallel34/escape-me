@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEMO_CONFIG } from '../src/demo';
-import { COINS, applyPower, boxesFor, decodeResult, encodeResult, makeEntry, newShow, purse, rank, readShow, sanitizeShow, splitHash, starsFor, tally, tierFor } from '../src/show/engine';
+import { COINS, applyPower, boxesFor, cleanName, decodeResult, encodeResult, makeEntry, newShow, purse, rank, readShow, sanitizeShow, splitHash, starsFor, tally, tierFor } from '../src/show/engine';
 import { decodeConfig, encodeConfig, gameId, leagueId, normalizeConfig } from '../src/store';
 import type { GameConfig, StageResult } from '../src/types';
 
@@ -29,8 +29,9 @@ describe('tally', () => {
     expect(t.total).toBe(1000 + 50 + 100 + 40 + 125);
     expect(t.stars).toBe(15);
   });
-  it('an old session without show data does not hand out medals', () => { expect(tally(res([200, 200]), readShow(undefined), null).medals).toEqual([]); });
-  it('damaged show data is repaired', () => { const s = readShow({ coins: ['c1', 'c1', 'nope'], powers: { shield: -4 }, player: { name: 5, avatar: 99 } }); expect(s.coins).toEqual(['c1']); expect(s.powers.shield).toBe(0); expect(s.player).toEqual({ name: '', avatar: 0 }); });
+  it('an old session without show data gets stars from its known hints but no perfect medals', () => { const t = tally(res([200, 200]), readShow(undefined), null); expect(t.medals).toEqual(['no-hints']); expect(t.stars).toBe(6); });
+  it('damaged show data is repaired', () => { const s = readShow({ coins: ['c1', 'c1', 'nope'], powers: { shield: -4 }, player: { name: 5, avatar: 99 } }); expect(s.coins).toEqual(['c1']); expect(s.powers.shield).toBe(0); expect(s.player).toEqual({ name: '', avatar: 0 }); expect(readShow({ stages: { 'life-order': { stars: -2 } } }).stages['life-order']?.stars).toBe(1); expect(readShow({ outcome: { entry: 5 } }).outcome).toBeUndefined(); });
+  it('names are cut between whole characters', () => { const f = '👨‍👩‍👧'; expect(cleanName(f.repeat(3))).toBe(f); });
   it('coins are applied from a box', () => { expect(purse(applyPower(newShow({ name: '', avatar: 0 }), 'coins'))).toBe(5); expect(new Set(COINS.map((c) => c.id)).size).toBe(12); });
 });
 describe('league codes', () => {

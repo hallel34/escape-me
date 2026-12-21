@@ -118,7 +118,7 @@
 .sh-champ { margin: 0; text-align: center; color: #FFF3DC; font-weight: 600; } .sh-champ strong { color: #FFD98A; } .sh-empty { text-align: center; color: #FFF3DC; padding: 26px; font-weight: 700; } .sh-msg { font-weight: 800; }
 .sh-big { position: fixed; inset: 0; z-index: 150; overflow: auto; padding: 4vh 4vw; color: #FFF3DC; background: radial-gradient(ellipse 70% 60% at 50% 30%, rgba(255,200,110,.28), transparent), repeating-linear-gradient(90deg, #3A0815 0, #7C1830 26px, #54101F 48px, #3A0815 62px); }
 .sh-big h1 { margin: 0 0 2vh; text-align: center; font-family: var(--font-display); font-weight: 900; font-size: clamp(32px, 6vw, 84px); color: #FFE9B0; text-shadow: 0 4px 18px #000; } .sh-big-cols { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 4vw; } .sh-big-cols > * { flex: 1 1 300px; max-width: 620px; }
-.sh-big-x { position: absolute; top: 14px; left: 14px; min-height: 48px; padding: 0 16px; border-radius: 12px; border: 1px solid rgba(255,233,176,.5); background: rgba(10,3,3,.6); color: #FFE9B0; font-weight: 700; cursor: pointer; }
+.sh-big-x { display: block; margin: 0 auto 0 0; margin-inline: auto 0; min-height: 48px; padding: 0 16px; border-radius: 12px; border: 1px solid rgba(255,233,176,.5); background: rgba(10,3,3,.6); color: #FFE9B0; font-weight: 700; cursor: pointer; }
 @media (min-width: 900px) { .sh-big .sh-pod { max-width: 190px; } .sh-big .sh-pod strong { font-size: 26px; } .sh-big .sh-pod-score { font-size: 44px; } .sh-big .sh-pod-1 .sh-pod-block { height: 32vh; } .sh-big .sh-pod-2 .sh-pod-block { height: 23vh; } .sh-big .sh-pod-3 .sh-pod-block { height: 16vh; } .sh-big .sh-table li { font-size: 22px; padding: 12px 20px; } .sh-big .sh-champ { font-size: 24px; margin-top: 18px; } }
 
 /* list view coins + creator */
@@ -139,3 +139,7 @@
 .house3d-coins { display: inline-flex; align-items: center; gap: 4px; } .house3d-coins small { opacity: .8; font-size: 11.5px; } .house3d-coins small::before { content: '· '; }
 .sh-chest.open .sh-chest-btn { margin-top: 58px; }
 .note + .note { margin-top: 18px; }
+
+.sh-claim { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 16px; border: 2px solid #E9B23C; border-radius: 16px; background: linear-gradient(100deg, var(--velvet-lo), var(--velvet-hi)); color: #FFF3DC; font: inherit; font-weight: 800; text-align: start; cursor: pointer; } .sh-claim svg { width: 58px; flex: none; }
+.sh-boxchip { border: 0; cursor: pointer; min-height: 44px; background: var(--foil) !important; color: var(--foil-ink) !important; animation: shGlow 1.6s ease-in-out infinite alternate; }
+@keyframes shGlow { to { box-shadow: 0 0 0 4px rgba(243,191,69,.45), 0 0 22px rgba(255,190,80,.7); } }

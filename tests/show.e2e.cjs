@@ -34,7 +34,9 @@ const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
   let n = 0; while (await p.locator('.sh-glint').count()) { await p.locator('.sh-glint').first().click(); n++; if (n > 20) break; }
   check('all 12 coins can be found in the list view', n === 12, n); await p.waitForTimeout(300); await shot(p, '04-list', false);
 
-  // stage 1 with one mistake
+  await p.reload(); await p.getByText('▶ המשך משחק').click(); await p.locator('[data-testid=resume-game]').click(); await p.waitForSelector('[data-testid=house-2d]');
+  check('coins alone (no stage yet) survive a refresh', /12/.test(await p.locator('[data-testid=show-strip]').innerText()));
+  // stage 1, clean
   await spot(p, 'life-order'); await p.locator('.life-path').waitFor(); await p.waitForTimeout(600); await shot(p, '05-slate', false);
   const st = demo.contents['life-order'].stations.map((s) => s.label); const station = (l) => p.locator('.life-station').filter({ hasText: l });
   check('the title card does not block play', await station(st[0]).click({ timeout: 3000 }).then(() => true, () => false));
@@ -42,6 +44,8 @@ const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
   await p.waitForTimeout(250); check('five right answers in a row are celebrated', /רצף 5/.test(await p.locator('.sh-pops').innerText()), await p.locator('.sh-pops').innerText()); await shot(p, '06-streak', false);
   await station(st[5]).click(); await p.getByText('סיימת את השלב!').waitFor(); await p.waitForTimeout(1700);
   check('a clean stage gives three stars', (await stars(p)) === 3); await shot(p, '07-stage-done');
+  await p.reload(); await p.getByText('▶ המשך משחק').click(); await p.locator('[data-testid=resume-game]').click(); await p.locator('[data-testid=pending-box]').click();
+  check('a box that was not opened before a refresh still waits in the house', (await p.locator('.sh-box:not(:disabled)').count()) === 3);
   await p.locator('[data-testid=box-1]').click(); await p.waitForTimeout(800); await shot(p, '08-box');
   check('only one box can be opened', (await p.locator('.sh-box:disabled').count()) === 3); await noOverflow(p, 'stage done');
   const strip = async () => { await back(p); await p.waitForSelector('[data-testid=house-2d]'); return p.locator('[data-testid=show-strip]').innerText(); };
@@ -83,6 +87,11 @@ const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
   for (let i = 0; i < 3; i++) { await p.locator('[data-testid=chest]').click(); await p.waitForTimeout(120); }
   await p.locator('[data-testid=prize]').waitFor(); await p.waitForTimeout(1300); await p.locator('.sh-chest').scrollIntoViewIfNeeded(); await shot(p, '11-prize', false);
   check('three taps open the chest', /תואר רשמי/.test(await p.locator('[data-testid=prize]').innerText()));
+  const g0 = await p.locator('[data-testid=grand-total]').getAttribute('data-total');
+  await p.getByRole('button', { name: 'לטבלה המלאה' }).click(); await p.getByRole('button', { name: 'חזרה' }).click(); await p.locator('[data-testid=finale]').waitFor();
+  check('a trip to the league keeps the score, one row and the open chest', (await p.locator('[data-testid=grand-total]').getAttribute('data-total')) === g0 && (await p.locator('.sh-pod').count()) === 1 && (await p.locator('[data-testid=prize]').count()) === 1);
+  await p.reload(); await p.getByRole('button', { name: /▶ לשחק/ }).click(); await p.waitForTimeout(400); await shot(p, '03b-reopen'); await p.locator('[data-testid=reopen-prize]').click(); await p.locator('[data-testid=prize]').waitFor();
+  check('after a refresh the prize screen can be opened again, unchanged', (await p.locator('[data-testid=grand-total]').getAttribute('data-total')) === g0 && (await p.locator('.breakdown-row').count()) === 5);
   const dl = p.waitForEvent('download', { timeout: 15000 }).catch(() => null); await p.locator('[data-testid=certificate]').click(); const d = await dl;
   check('the certificate is saved as a picture', !!d && d.suggestedFilename() === 'escapeme-certificate.png'); if (d && shots) await d.saveAs(path.join(shots, '12-certificate.png'));
   await p.evaluate(() => { Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }); });
@@ -92,7 +101,7 @@ const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
   check('next player: empty name, and the first team is the one to beat', (await p.locator('[data-testid=player-name]').inputValue()) === '' && /הנמרות/.test(await p.locator('[data-testid=rival]').innerText()));
 
   // a second phone opens the challenge
-  const q = await open(link); check('the link opens as a challenge with the sender and the score', new RegExp(`הנמרות מאתגרים אתכם[\\s\\S]*${grand}`).test(await q.locator('body').innerText())); await q.waitForTimeout(400); await shot(q, '13-challenge-home', false);
+  const q = await open(link); check('the link opens as a challenge with the sender and the score', new RegExp(`אתגר מאת הנמרות[\\s\\S]*${grand}`).test(await q.locator('body').innerText())); await q.waitForTimeout(400); await shot(q, '13-challenge-home', false);
   await q.getByRole('button', { name: /▶ לשחק/ }).click(); await q.locator('[data-testid=player-name]').fill('סבא'); await q.getByText('קדימה, בואו נתחיל').click(); await q.getByRole('button', { name: 'התחל משחק ▶' }).click();
   await spot(q, 'life-order'); await q.locator('.life-path').waitFor(); for (const l of st) await q.locator('.life-station').filter({ hasText: l }).click(); await q.getByText('סיימת את השלב!').waitFor(); await q.waitForTimeout(1500);
   check('the duel line compares with the challenger', /הנמרות/.test(await q.locator('[data-testid=duel]').innerText()), (await q.locator('[data-testid=duel]').innerText()).replace(/\n/g, ' ')); await shot(q, '14-duel');
@@ -102,7 +111,7 @@ const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
   await r.locator('[data-testid=code-input]').fill('שלום'); await r.locator('[data-testid=code-add]').click(); check('junk is refused with an explanation', /לא קוד תוצאה תקין/.test(await r.locator('[data-testid=code-msg]').innerText()));
   const mk = (name, avatar, total) => r.evaluate(async ([nm, av, t]) => { const e = await import('/src/show/engine.ts'); const s = await import('/src/store.ts'); const d = (await import('/src/demo.ts')).DEMO_CONFIG; return e.encodeResult(s.leagueId(d), { name: nm, avatar: av, total: t, seconds: 200 + av, stars: 11, coins: 4, medals: 2, scores: [t / 5, 200, 200, 200, 200].map(Math.round), at: Date.now() }); }, [name, avatar, total]);
   const add = async (t) => { await r.locator('[data-testid=code-input]').fill(t); await r.locator('[data-testid=code-add]').click(); await r.waitForTimeout(80); };
-  await add(message); check('a result pasted as a whole message joins the table', /הנמרות נכנסו לטבלה/.test(await r.locator('[data-testid=code-msg]').innerText()));
+  await add(message); check('a result pasted as a whole message joins the table', /הנמרות בטבלה עם/.test(await r.locator('[data-testid=code-msg]').innerText()));
   await add(message); check('the same result is not added twice', /כבר בטבלה/.test(await r.locator('[data-testid=code-msg]').innerText()));
   for (const [a, b, c] of [['דודה מיכל', 1, 1690], ['כיתה ו׳2', 3, 1510], ['סבתא רותי', 6, 1240], ['יואב', 7, 980]]) await add(await mk(a, b, c));
   await r.waitForTimeout(900); await shot(r, '15-league'); await noOverflow(r, 'league');
@@ -130,6 +139,11 @@ const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
   await g.waitForTimeout(500); await shot(g, '18-house-coin', false);
   await g.keyboard.down('KeyW'); const got = await g.waitForFunction(() => /1\/12/.test(document.querySelector('[data-testid=coin-count]').innerText), null, { timeout: 60000 }).then(() => true, () => false); await g.keyboard.up('KeyW');
   const s1 = await pos(); check('3D: walking over a coin collects it', got, `${await text()} after ${Math.hypot(s1.x - s0.x, s1.z - s0.z).toFixed(2)} m, ${turned} turns`.replace(/\s+/g, ' ')); await shot(g, '19-house-after', false); await noOverflow(g, '3D house');
+  // race <-> simple mode must not bank a bonus (it used to pay forever)
+  await g.locator('[data-testid=switch-2d]').click(); await g.locator('[data-testid=spot-life-order]').click();
+  const labels = await g.evaluate(async () => (await import('/src/demo.ts')).DEMO_CONFIG.contents['life-order'].stations.map((k) => k.label)); const tap = async (l) => { for (const k of l) await g.locator('.life-station').filter({ hasText: k }).click(); };
+  await g.locator('[data-testid=race-simple]').click(); await tap(labels.slice(0, 5)); await g.locator('[data-testid=race-back]').click(); await g.locator('[data-testid=race-simple]').click(); await tap(labels.slice(0, 5)); await g.locator('[data-testid=race-back]').click(); await g.locator('[data-testid=race-simple]').click(); await tap(labels);
+  await g.getByText('סיימת את השלב!').waitFor(); check('switching race / simple mode does not farm the streak bonus', /\+25 על רצף/.test(await g.locator('.sh-done').innerText()), (await g.locator('.sh-done').innerText()).replace(/\s+/g, ' '));
   await b3.close();
   }
   check('no uncaught page errors', errors.length === 0, errors.slice(0, 3).join(' | '));

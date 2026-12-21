@@ -1610,10 +1610,22 @@ export default function House3D(props: House3DProps) {
         // player ever overlaps a collider (teleport, door closing), push
         // them back out along the shortest exit instead.
         pushOut();
-        const nx = player.x + vel.x * dt;
-        if (!blocked(nx, player.z)) player.x = nx; else vel.x = 0;
-        const nz = player.z + vel.z * dt;
-        if (!blocked(player.x, nz)) player.z = nz; else vel.z = 0;
+        /* Corner assist: when a corner catches less than a body's width, slip around it instead of stopping dead
+           (walking straight in from the front door used to end on the edge of the hallway closet). */
+        const slip = (alongX: boolean, to: number): number => {
+          const step = Math.min(0.04, 1.3 * dt);
+          const at = (o: number, move: number) => (alongX ? blocked(player.x + move, player.z + o) : blocked(player.x + o, player.z + move));
+          for (let o = 0.05; o <= 0.3; o += 0.05) for (const sgn of [1, -1]) {
+            if (!at(sgn * o, to) && !at(sgn * o, 0) && !at(sgn * step, 0)) return sgn * step;
+          }
+          return 0;
+        };
+        const mx = vel.x * dt;
+        if (!blocked(player.x + mx, player.z)) player.x += mx;
+        else { const k = Math.abs(wantX) > 0.8 ? slip(true, mx) : 0; if (k) { player.z += k; vel.z = 0; } vel.x = 0; } // vel.z = 0: the walk must not pull back into the corner
+        const mz = vel.z * dt;
+        if (!blocked(player.x, player.z + mz)) player.z += mz;
+        else { const k = Math.abs(wantZ) > 0.8 ? slip(false, mz) : 0; if (k) { player.x += k; vel.x = 0; } vel.z = 0; }
         player.x = THREE.MathUtils.clamp(player.x, -6.3, 6.3);
         player.z = THREE.MathUtils.clamp(player.z, -4.8, 4.8);
 

@@ -245,3 +245,13 @@ Kenney GLBs and 3 textures remain in `src/assets` (never bundled; safe to delete
   rendering (QA's Linux Chrome has no emoji font) need a real-phone / hosted check.
 - The QA reviewer did NOT reproduce the earlier "share link loses custom content" claim either.
 - Tests: unit 45/45, e2e 60 PASS, demo2d 51, playux 34, director2 / sharelink / family-tree / session-refresh pass, optional-stages pass.
+
+## v12 — "the show" (branch `v12-game-show`, from v11.3)
+- `src/show/engine.ts` is pure logic (coins, streaks, stars, boxes, medals, tiers, result codes, league storage); `parts.tsx` UI, `art.tsx` SVG, `certificate.ts` PNG, `show.css` (`sh-*`), `src/lib/sfx.ts` synth. Unit tests `tests/show.test.ts`, E2E `tests/show.e2e.cjs <url> [shots] [2d|3d]`.
+- Stage score formula is unchanged; bonuses are added only in `tally()`. The 2D life-order now pays +30 per station like the 3D race.
+- Streak / bonus points of an open stage are pending until `finish()`; leaving, refresh or `api.restart()` drops them.
+- All penalties reported in one tap are ONE mistake (`burstRef`). A result is frozen in `show.outcome` when the final target opens.
+- `leagueId()` hashes the normalised game: any edit starts a new table. League = localStorage + result codes `EM1.…` + challenge links `#g=…&r=…`. No server, codes are not cheat-proof.
+- `GameConfig.show` (prizes) is optional; absent keeps old ids and links.
+- House: corner assist in the movement step. Before it, walking straight from the front door stopped on the hallway closet (also in v11.3).
+- Known, not fixed: a removed league row returns if the same challenge link is reloaded.

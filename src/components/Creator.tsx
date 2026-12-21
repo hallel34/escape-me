@@ -771,7 +771,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
               ))}
               <div className="field"><label htmlFor="prize-champion">👑 פרס האלופים (מקום ראשון בטבלה)</label>
                 <input id="prize-champion" data-testid="prize-champion" maxLength={PRIZE_MAX} value={draft.show?.champion ?? ''} placeholder={DEFAULT_PRIZES.champion} onChange={(e) => setPrize('champion', e.target.value)} /></div>
-              <p className="muted">{NAME_VAR} יוחלף בשם החוגגת. שינוי בפרסים פותח טבלת אלופים חדשה, אז כדאי לסיים איתם לפני ששולחים קישור.</p>
+              <p className="muted">{NAME_VAR} יוחלף בשם החוגגת. כל עריכה של המשחק פותחת טבלת אלופים חדשה, אז כדאי לסיים לערוך לפני ששולחים קישור.</p>
             </section>
 
             <section className="card cr-backup">

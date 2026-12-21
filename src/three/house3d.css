@@ -25,7 +25,7 @@
 .house3d-toprow { display: flex; align-items: center; gap: 8px; }
 .house3d-exit {
   flex: none; pointer-events: auto;
-  width: 36px; height: 36px; border-radius: 50%; border: none; cursor: pointer;
+  width: 44px; height: 44px; border-radius: 50%; border: none; cursor: pointer;
   font-family: inherit; font-size: 15px; font-weight: 900; color: #fff6e9;
   background: rgba(20, 14, 9, 0.7);
   box-shadow: inset 0 0 0 1.5px rgba(255, 246, 233, 0.35);
