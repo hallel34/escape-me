@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { GameConfig, InRoomPuzzle, RoomId, StageContent, StagePlacement, StageType, WorldConfig, WorldPickup } from '../types';
+import type { GameConfig, InRoomPuzzle, RoomId, ShowConfig, StageContent, StagePlacement, StageType, WorldConfig, WorldPickup } from '../types';
 import { STAGE_ORDER_ALL } from '../types';
 import { DEMO_CONFIG } from '../demo';
 import {
@@ -19,6 +19,9 @@ import { feedbackBuzz } from '../lib/device';
 import HouseMap, { pinClass } from './creator/HouseMap';
 import type { MapPin } from './creator/HouseMap';
 import { StageArt } from './creator/art';
+import { Chest } from '../show/art';
+import { DEFAULT_PRIZES, PRIZE_MAX, TIER_META } from '../show/engine';
+import '../show/show.css';
 import '../world/world-ui.css';
 import './creator/creator.css';
 
@@ -334,6 +337,13 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
   /* ---- small shared pieces of the screens ---- */
   const stepLocked = (i: number) => i > 1 && !canProceedStages && step <= 1; // same gate as the "next" button
   const head = STEP_HEAD[step];
+  const setPrize = (k: keyof ShowConfig, v: string) => {
+    const show: ShowConfig = { ...draft.show, [k]: v };
+    if (!v) delete show[k];
+    const next: GameConfig = { ...draft, show };
+    if (!Object.keys(show).length) delete next.show; // an untouched game keeps its id and its link
+    setDraft(next);
+  };
   const pins: MapPin[] = uses.map((u) => ({ use: u, label: pinLabel(u), title: pieceLabel(u) }));
   const roomsUsed = new Set(uses.filter((u) => u.kind === 'stage').map((u) => u.room)).size;
   const displayName = draft.celebrantName.trim();
@@ -747,6 +757,21 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
               {hasRecording(draft) ? <p className="share-note" data-testid="audio-note">🎙️ שימו לב: במשחק יש הקלטה קולית. היא נשמרת במכשיר הזה ובייצוא JSON, אבל <strong>לא עוברת בקישור השיתוף</strong>.</p> : null}
               {shareNote ? <p className="share-note" data-testid="share-note" role="status" style={{ whiteSpace: 'pre-line' }}>{shareNote}</p> : null}
               <p className="share-note cr-privacy" data-testid="privacy-note">🔓 חשוב לדעת: קישור השיתוף מכיל את <strong>כל תוכן המשחק, כולל התשובות</strong>. הוא מקודד כדי להתקצר, לא מוצפן — כל מי שמחזיק בקישור יכול לקרוא אותו. אל תכניסו למשחק מידע שלא הייתם שולחים בהודעה רגילה.</p>
+            </section>
+
+            <section className="card" data-testid="creator-prizes">
+              <h3 className="section-title">🏆 פרסים ותחרות</h3>
+              <p className="muted">בסוף המשחק נפתחת תיבת פרס לפי מספר הכוכבים. כתבו מה מחכה בכל תיבה, או השאירו ריק ונעניק תואר כבוד.</p>
+              {([['bronze', 'תיבת הארד (לכל מי שמסיים)', ['מדבקת EscapeMe', 'סלפי עם {שם}']], ['silver', `תיבת הכסף (${TIER_META.silver.from} כוכבים ומעלה)`, ['ממתק מהבר', 'לבחור שיר לדי־ג׳יי']], ['gold', `תיבת הזהב (${TIER_META.gold.from} כוכבים ומעלה)`, ['ריקוד עם {שם} על הרחבה', 'מנה ראשונה בקינוחים']]] as const).map(([k, label, ideas]) => (
+                <div className="sh-tier" key={k}><Chest tier={k} open={false} />
+                  <div className="field"><label htmlFor={`prize-${k}`}>{label}</label>
+                    <input id={`prize-${k}`} data-testid={`prize-${k}`} maxLength={PRIZE_MAX} value={draft.show?.[k] ?? ''} placeholder={DEFAULT_PRIZES[k]} onChange={(e) => setPrize(k, e.target.value)} />
+                    {draft.show?.[k] ? null : <div className="sh-chips" style={{ margin: '8px 0 0' }}>{ideas.map((t) => <button key={t} type="button" onClick={() => setPrize(k, t)}>+ {t}</button>)}</div>}
+                  </div></div>
+              ))}
+              <div className="field"><label htmlFor="prize-champion">👑 פרס האלופים (מקום ראשון בטבלה)</label>
+                <input id="prize-champion" data-testid="prize-champion" maxLength={PRIZE_MAX} value={draft.show?.champion ?? ''} placeholder={DEFAULT_PRIZES.champion} onChange={(e) => setPrize('champion', e.target.value)} /></div>
+              <p className="muted">{NAME_VAR} יוחלף בשם החוגגת. שינוי בפרסים פותח טבלת אלופים חדשה, אז כדאי לסיים איתם לפני ששולחים קישור.</p>
             </section>
 
             <section className="card cr-backup">

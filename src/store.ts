@@ -5,6 +5,8 @@ import { deflateSync, inflateSync } from 'fflate';
 import { PRESET_ITEMS, ROOM_MAP, ROOMS } from './world/catalog';
 import { CODE_MAX, CODE_MIN, MIN_RIDDLE_OPTIONS, checkReadiness, contentIssues, findSpotConflicts, spotKey, spotUses } from './validation';
 import type { Issue } from './validation';
+import { sanitizeShow, splitHash } from './show/engine';
+import type { ShowState } from './show/engine';
 
 export { CODE_MAX, CODE_MIN, MIN_RIDDLE_OPTIONS, findSpotConflicts, spotKey, spotUses };
 export type { SpotUse } from './validation';
@@ -191,6 +193,8 @@ function conform(sample: unknown, value: unknown): unknown {
   return sample;
 }
 
+const withShow = (raw: unknown): Pick<GameConfig, 'show'> => { const show = sanitizeShow(raw); return show ? { show } : {}; };
+
 /** Lenient: turn anything object-like into an editable draft. Returns null only for non-objects. */
 export function coerceDraft(raw: unknown): GameConfig | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -211,6 +215,7 @@ export function coerceDraft(raw: unknown): GameConfig | null {
     stageOrder,
     contents: contents as unknown as GameConfig['contents'],
     world: sanitizeWorld(r.world, celebrantName || '…', stageOrder),
+    ...withShow(r.show),
   };
 }
 
@@ -245,6 +250,7 @@ export function parseGame(raw: unknown): ParseResult {
     stageOrder,
     contents: contents as unknown as GameConfig['contents'],
     world: sanitizeWorld(r.world, name, [...new Set(stageOrder)]),
+    ...withShow(r.show),
   };
   const { errors } = checkReadiness(config);
   return errors.length ? { ok: false, issues: errors } : { ok: true, config };
@@ -315,6 +321,9 @@ export function gameId(c: GameConfig): string {
   }
   return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
 }
+
+/** Id of a game's league: hashed AFTER normalising, so the director's copy, the demo and the copy opened from a link share one table. */
+export function leagueId(c: GameConfig): string { return gameId(normalizeConfig(c) ?? c); }
 
 /* ------------------------------------------------------------------ */
 /* Local storage. Three separate things (QA-14): the director's DRAFT, */
@@ -414,14 +423,14 @@ export function clearCorruptBackup(): void { try { localStorage.removeItem(CORRU
 export function loadLinkGame(): { game: GameConfig | null; notice?: LoadNotice } {
   const hash = typeof window !== 'undefined' ? window.location.hash : '';
   if (!hash.startsWith('#g=')) return { game: null };
-  const payload = hash.slice(3);
+  const payload = splitHash(hash).game; // a challenge link also carries results after `&r=`
   const r: DecodeResult = /^[A-Za-z0-9\-_.]+$/.test(payload) ? decodeConfigDetailed(payload) : { ok: false, reason: 'corrupt' };
   if (r.ok) return { game: r.config };
   return { game: null, notice: r.reason === 'corrupt' ? 'link-corrupt' : 'link-invalid' };
 }
 
 /* ---- play sessions: progress per game id ---- */
-export interface StageCarry { points: number; hintsUsed: number; seconds: number; attempts: number }
+export interface StageCarry { points: number; hintsUsed: number; seconds: number; attempts: number; /** v12 */ mistakes?: number; freeHints?: number }
 export interface SessionState {
   v: 1;
   gameId: string;
@@ -435,6 +444,8 @@ export interface SessionState {
   playSeconds: number;
   finished: boolean;
   prefer2D: boolean;
+  /** v12: coins, streaks, stars, boxes (absent in older sessions) */
+  show?: ShowState;
   updatedAt: number;
 }
 

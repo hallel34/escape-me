@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { GameConfig } from './types';
 import { DEMO_CONFIG } from './demo';
 import {
-  LOAD_NOTICE_TEXT, clearCorruptBackup, corruptBackup, gameId, loadDraft, loadLastGood, loadLinkGame, loadSession,
+  LOAD_NOTICE_TEXT, clearCorruptBackup, corruptBackup, gameId, leagueId, loadDraft, loadLastGood, loadLinkGame, loadSession,
   normalizeConfig, saveLastGood,
 } from './store';
+import type { LeagueEntry } from './show/engine';
+import { addToLeague, decodeResult, loadLeague, splitHash } from './show/engine';
 import Home from './components/Home';
 import Creator from './components/Creator';
 import Player from './components/Player';
@@ -30,7 +32,14 @@ export default function App() {
     const banners: Banner[] = [];
     if (link.notice) banners.push({ kind: 'error', text: LOAD_NOTICE_TEXT[link.notice] });
     if (mine.notice) banners.push({ kind: 'warn', text: LOAD_NOTICE_TEXT[mine.notice], backup: mine.notice === 'saved-corrupt' });
-    return { link: link.game, mine, banners, brokenLink: !!link.notice };
+    // a challenge link carries results: the first one is the challenger, all of them join this game's table
+    let challenger: LeagueEntry | null = null;
+    if (link.game) {
+      const gid = leagueId(link.game);
+      const entries = splitHash(window.location.hash).codes.flatMap((c) => { const r = decodeResult(gid, c); return r.ok ? [r.entry] : []; });
+      if (entries.length) { addToLeague(gid, entries); challenger = entries[0]; }
+    }
+    return { challenger, link: link.game, mine, banners, brokenLink: !!link.notice };
   }, []);
   // A game opened from a link is played from memory — it is never written over the director's draft (QA-14).
   const [linkGame] = useState<GameConfig | null>(boot.link);
@@ -39,6 +48,7 @@ export default function App() {
   // a broken link always lands on the demo, so the banner's promise matches the screen
   const [active, setActive] = useState<Active>(boot.link ? 'link' : boot.brokenLink ? 'demo' : boot.mine.own ? 'own' : 'demo');
   const [screen, setScreen] = useState<Screen>('home');
+  const [league, setLeague] = useState(false);
   const [banners, setBanners] = useState<Banner[]>(boot.banners);
   const [, setTick] = useState(0);
 
@@ -63,7 +73,7 @@ export default function App() {
   const handleReady = (c: GameConfig, play: boolean) => {
     saveLastGood(c); // Creator already reported its own save result; this is the playable snapshot
     setOwn(c); setActive('own');
-    if (play) setScreen('player');
+    if (play) { setLeague(false); setScreen('player'); }
   };
 
   const downloadCorrupt = () => {
@@ -92,7 +102,10 @@ export default function App() {
             hasDraft={!!draft.config}
             otherGame={active === 'link' && own ? { label: `המשחק שיצרתי (${own.celebrantName})`, pick: () => setActive('own') } : active !== 'link' && linkGame ? { label: `המשחק מהקישור (${linkGame.celebrantName})`, pick: () => setActive('link') } : null}
             onCreate={() => setScreen('creator')}
-            onPlay={() => setScreen('player')}
+            onPlay={() => { setLeague(false); setScreen('player'); }}
+            onLeague={() => { setLeague(true); setScreen('player'); }}
+            leader={loadLeague(leagueId(config))[0] ?? null}
+            challenger={active === 'link' ? boot.challenger : null}
           />
         )}
         {screen === 'creator' && (
@@ -105,7 +118,7 @@ export default function App() {
           />
         )}
         {screen === 'player' && (
-          <Player key={gameId(config)} config={config} onBack={() => { setTick((t) => t + 1); setScreen('home'); }} />
+          <Player key={gameId(config)} config={config} openLeague={league} challengerId={active === 'link' ? boot.challenger?.id ?? null : null} onBack={() => { setTick((t) => t + 1); setScreen('home'); }} />
         )}
       </ErrorBoundary>
     </div>

@@ -169,7 +169,7 @@ const ORANGE = path.join(__dirname, 'independent', 'orange-fixture.png');
     const fin = await body();
     check('final screen: no "(דוגמה)" anywhere', !/\(דוגמה\)/.test(fin), (fin.match(/.{0,30}\(דוגמה\).{0,10}/) || [''])[0]);
     check('final screen: neutral wording "פתחתם את: …"', /פתחתם את: הכספת/.test(fin) && !/נפתח —/.test(fin));
-    const total = Number((await p.locator('.big-score').innerText()).trim());
+    const total = Number((await p.locator('.card .big-score').innerText()).trim());
     const parts = (await p.locator('.breakdown-row').allInnerTexts()).map((t) => Number((/⭐\s*(\d+)/.exec(t) || [0, NaN])[1]));
     check('final score equals the sum of the stage scores (all >= 0)', parts.length === 5 && parts.every((n) => n >= 0) && parts.reduce((a, b) => a + b, 0) === total, `${parts.join('+')} = ${total}`);
   } catch (e) {

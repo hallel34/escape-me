@@ -89,7 +89,10 @@ export interface WorldConfig {
   finalTarget: WorldFinalTarget;
 }
 
-export interface GameConfig { celebrantName: string; showAnswers: boolean; stageOrder: StageType[]; contents: Record<StageType, StageContent>; world?: WorldConfig; }
+/** v12: prizes the director promises. Missing texts fall back to neutral titles (show/engine.ts). */
+export interface ShowConfig { bronze?: string; silver?: string; gold?: string; champion?: string }
+
+export interface GameConfig { celebrantName: string; showAnswers: boolean; stageOrder: StageType[]; contents: Record<StageType, StageContent>; world?: WorldConfig; show?: ShowConfig; }
 
 export interface StageApi { addPoints(n:number): void; finish(): void; feedback(kind: 'good' | 'bad'): void; }
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { LifeOrderContent, StagePlayerProps } from '../types';
 import { disposeObject, makeGlowTexture } from './canvasTextures';
+import { isMuted, setStageAudio } from '../lib/sfx';
 import './life-order-race.css';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -65,7 +66,7 @@ class RaceAudio {
   private engineOsc2: OscillatorNode | null = null;
   private engineGain: GainNode | null = null;
   private engineFilter: BiquadFilterNode | null = null;
-  private muted = false;
+  private muted = isMuted();
 
   start(): void {
     try {
@@ -73,6 +74,7 @@ class RaceAudio {
         const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         if (!AC) return;
         this.ctx = new AC();
+        setStageAudio(true);
         this.master = this.ctx.createGain();
         this.master.gain.value = this.muted ? 0 : 0.9;
         this.master.connect(this.ctx.destination);
@@ -181,6 +183,7 @@ class RaceAudio {
   }
 
   dispose(): void {
+    setStageAudio(false);
     try { this.engineOsc?.stop(); } catch { /* ignore */ }
     try { this.engineOsc2?.stop(); } catch { /* ignore */ }
     if (this.ctx) { void this.ctx.close().catch(() => undefined); }
@@ -436,7 +439,7 @@ export default function LifeOrderRace({ content, celebrantName, api, onSimpleMod
   const [hudDone, setHudDone] = useState(0);
   const [hudSpeed, setHudSpeed] = useState(0);
   const [popup, setPopup] = useState<{ id: number; kind: 'good' | 'bad'; text: string } | null>(null);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(isMuted());
 
   const total = content.stations.length;
 

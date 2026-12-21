@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { COINS } from '../show/engine';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -79,6 +81,11 @@ interface House3DProps {
   onInspectItem?: (id: string) => void;
   /** optional: switch to the simple 2D list view (keeps the game state) */
   onSwitch2D?: () => void;
+  /** v12: ids of the coins already picked up; walking over one collects it */
+  coins?: string[];
+  onCoin?: (id: string) => void;
+  hudExtra?: ReactNode;
+  soundButton?: ReactNode;
 }
 
 type SpotProp = House3DProps['spots'][number];
@@ -202,6 +209,7 @@ interface Rigs {
   stages: Map<number, StageRig>;
   pickups: Map<string, PickupRig>;
   final: FinalRig | null;
+  coins: Map<string, { group: THREE.Group; spin: THREE.Object3D; taken: number }>;
 }
 
 function applyStageDone(rig: StageRig, done: boolean): void {
@@ -1083,7 +1091,7 @@ export default function House3D(props: House3DProps) {
       }
 
       /* ---------------- interactable rigs ---------------- */
-      const rigs: Rigs = { stages: new Map(), pickups: new Map(), final: null };
+      const rigs: Rigs = { stages: new Map(), pickups: new Map(), final: null, coins: new Map() };
       const badgeTex = makeBadgeTexture();
       const sparkTex = makeSparkleTexture();
       const mkRing = (rIn: number, rOut: number, color: number, opacity: number) => {
@@ -1158,6 +1166,29 @@ export default function House3D(props: House3DProps) {
         group.add(s.sp);
         scene.add(group);
         rigs.final = { group, ringMat: mat, spriteMat: s.sm, lockTex, giftTex, locked };
+      }
+
+      /* coins to find on the floor: struck-gold discs with a raised star, one shared geometry + material */
+      if (snap.coins) {
+        const gold = new THREE.MeshStandardMaterial({ color: 0xf2b632, metalness: 0.75, roughness: 0.28, emissive: 0x8a5200, emissiveIntensity: 0.75 });
+        const goldDark = new THREE.MeshStandardMaterial({ color: 0xc07a12, metalness: 0.7, roughness: 0.4, emissive: 0x5c3200, emissiveIntensity: 0.6 });
+        const disc = new THREE.CylinderGeometry(0.115, 0.115, 0.022, 28); disc.rotateX(Math.PI / 2);
+        const rim = new THREE.TorusGeometry(0.112, 0.013, 8, 28);
+        const pts: THREE.Vector2[] = [];
+        for (let k = 0; k < 10; k++) { const a = Math.PI / 2 + (k * Math.PI) / 5; const q = k % 2 ? 0.03 : 0.07; pts.push(new THREE.Vector2(Math.cos(a) * q, Math.sin(a) * q)); }
+        const star = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: 0.036, bevelEnabled: false }); star.translate(0, 0, -0.018);
+        const haloTex = makeGlowTexture();
+        COINS.forEach((c) => {
+          const group = new THREE.Group(); group.position.set(c.x, 0, c.z);
+          const spin = new THREE.Group(); spin.position.y = 0.62;
+          spin.add(new THREE.Mesh(disc, gold), new THREE.Mesh(rim, goldDark), new THREE.Mesh(star, goldDark));
+          group.add(spin);
+          const halo = mkSprite(haloTex, 0.62, 0, 0.62, 0); halo.sm.blending = THREE.AdditiveBlending; halo.sm.opacity = 0.42; group.add(halo.sp);
+          group.userData.noExport = true;
+          group.visible = !snap.coins?.includes(c.id);
+          scene.add(group);
+          rigs.coins.set(c.id, { group, spin, taken: 0 });
+        });
       }
 
       rigsRef.current = rigs;
@@ -1671,6 +1702,20 @@ export default function House3D(props: House3DProps) {
           }
         }
         sel.cur = bestTarget;
+
+        /* coins: walk over one to take it; it leaps, spins and is gone */
+        rigs.coins.forEach((c, id) => {
+          if (!c.group.visible) return;
+          if (c.taken > 0) {
+            c.taken += dt; const k = c.taken / 0.45;
+            c.spin.position.y = 0.62 + k * 0.75; c.spin.rotation.y += dt * 26; c.group.scale.setScalar(Math.max(0.01, 1 - k * k));
+            if (k >= 1) c.group.visible = false;
+            return;
+          }
+          c.spin.rotation.y = elapsed * 2.2 + c.group.position.x;
+          c.spin.position.y = 0.62 + Math.sin(elapsed * 2 + c.group.position.z) * 0.04;
+          if (Math.hypot(player.x - c.group.position.x, player.z - c.group.position.z) < 0.55 && !p.coins?.includes(id)) { c.taken = 0.001; p.onCoin?.(id); }
+        });
         setPrompt(bestTarget ? bestText : null, bestBtn);
 
         /* rig pulses */
@@ -1779,6 +1824,7 @@ export default function House3D(props: House3DProps) {
             <button type="button" className="house3d-exit" onClick={props.onExit} aria-label="יציאה">✕</button>
           ) : null}
           <div className="house3d-goal" title={props.goal}>🎯 {props.goal}</div>
+          {props.soundButton}
           {props.onSwitch2D ? (
             <button type="button" className="house3d-exit" data-testid="switch-2d" onClick={props.onSwitch2D} aria-label="מעבר לתצוגת רשימה פשוטה" title="תצוגת רשימה פשוטה">📋</button>
           ) : null}
@@ -1800,6 +1846,7 @@ export default function House3D(props: House3DProps) {
         </div>
         {props.inventory ? (
           <div className="house3d-inv" data-testid="inventory-bar">
+            {props.hudExtra}
             <span className="house3d-inv-title">🎒</span>
             {props.inventory.length === 0
               ? <span className="house3d-inv-empty">התיק ריק — חפשו פריטים בבית</span>

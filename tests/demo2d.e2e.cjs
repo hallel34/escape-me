@@ -266,7 +266,7 @@ const ORANGE = path.join(__dirname, 'independent', 'orange-fixture.png');
       const rows = await p.locator('.breakdown-row').count();
       check('final screen lists five stage results', rows === 5, `${rows} rows`);
       check('final screen recaps five answers', (await p.locator('.recap-list li').count()) === 5);
-      const total = Number((await p.locator('.big-score').innerText()).trim());
+      const total = Number((await p.locator('.card .big-score').innerText()).trim());
       const parts = (await p.locator('.breakdown-row').allInnerTexts()).map((t) => Number((/⭐\s*(\d+)/.exec(t) || [0, NaN])[1]));
       check('final score equals the sum of the five stage scores', parts.length === 5 && parts.every((n) => n > 0) && parts.reduce((a, b) => a + b, 0) === total, `${parts.join('+')} = ${total}`);
     } else {

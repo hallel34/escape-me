@@ -3,6 +3,8 @@ import { ROOMS, roomLabel } from '../world/catalog';
 import { STAGE_META } from '../stages/registry';
 import type { StageType } from '../types';
 import '../world/world-ui.css';
+import { COINS } from '../show/engine';
+import { Coin } from '../show/art';
 
 export interface HouseListSpot {
   stageIndex: number;
@@ -24,6 +26,8 @@ export default function HouseList2D({
   spots,
   takenPickups,
   finalLockedReason,
+  coins,
+  onCoin,
   onStage,
   onPickup,
   onFinal,
@@ -32,6 +36,9 @@ export default function HouseList2D({
   spots: HouseListSpot[];
   takenPickups: string[];
   finalLockedReason: string | null;
+  /** ids of the coins already collected */
+  coins: string[];
+  onCoin: (id: string) => void;
   onStage: (stageIndex: number) => void;
   onPickup: (pickupId: string) => void;
   onFinal: () => void;
@@ -120,11 +127,13 @@ export default function HouseList2D({
             );
           }
         }
-        if (entries.length === 0) return null;
+        const coin = COINS.find((c) => c.room === room.id && !coins.includes(c.id));
+        if (entries.length === 0 && !coin) return null;
         return (
           <div className="card house2d-room" key={room.id}>
             <h3 className="section-title">{room.emoji} {roomLabel(room.id as RoomId)}</h3>
             <div className="house2d-items">{entries}</div>
+            {coin ? <button type="button" className="sh-glint" data-testid={`coin-${coin.id}`} onClick={() => onCoin(coin.id)}><Coin size={22} /> משהו נוצץ כאן על הרצפה</button> : null}
           </div>
         );
       })}

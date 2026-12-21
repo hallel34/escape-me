@@ -6,7 +6,7 @@ import { STAGE_META } from '../stages/registry';
 import { Clapper, ScreenTitle, Signed, signed } from './ui';
 import HouseList2D from './HouseList2D';
 import InRoomPuzzle from './InRoomPuzzle';
-import { SAVE_ERROR_TEXT, clearSession, defaultWorld, gameId, loadSession, saveSession } from '../store';
+import { SAVE_ERROR_TEXT, clearSession, defaultWorld, gameId, leagueId, loadSession, saveSession } from '../store';
 import type { SessionState, StageCarry } from '../store';
 import { deepFill, displayName } from '../validation';
 import { hotspotDef, roomLabel } from '../world/catalog';
@@ -15,10 +15,16 @@ import { isWebGLAvailable } from '../lib/webgl';
 import { tapProps } from '../lib/tap';
 import { resetHousePose } from '../three/housePose';
 import '../world/world-ui.css';
+import type { LeagueEntry, Power, ShowState } from '../show/engine';
+import { BOOST_POINTS, COINS, HINT_COINS, STREAK_EVERY, STREAK_POINTS, addToLeague, applyPower, cleanName, loadLeague, makeEntry, newShow, purse, readShow, removeFromLeague, starsFor, tally } from '../show/engine';
+import { BoxPick, Duel, Finale, LeagueScreen, MuteButton, PlayerCard, PopLayer, RivalBanner, RulesCard, StageStars, StatusStrip, TitleCard, starsReason } from '../show/parts';
+import type { Pop } from '../show/parts';
+import { Coin } from '../show/art';
+import { sfx } from '../lib/sfx';
 
 const House3D = lazy(() => import('../three/House3D'));
 
-type Phase = 'intro' | 'permissions' | 'house' | 'playing' | 'inroom' | 'stage-done' | 'final';
+type Phase = 'league' | 'intro' | 'permissions' | 'house' | 'playing' | 'inroom' | 'stage-done' | 'final';
 type PermStatus = 'unknown' | 'ok' | 'warn';
 
 /* Scoring, per stage (see api.finish): score = max(0, 200 + speed bonus (0..100) + points earned in the stage - 50 * hints).
@@ -27,7 +33,7 @@ type PermStatus = 'unknown' | 'ok' | 'warn';
    - search (in-room): +40                                           - family-tree: +10 per placement, -15 per wrong placement
    - flashlight-objects: +30 per find, -20 per decoy, -10 per object tapped in the dark (once each)
    - photo-puzzle: +40 colour mission (other stages have their own +/- values, see the stage files).
-   The stage score is floored at 0; the run total is the sum of stage scores. */
+   The stage score is floored at 0. v12: the league total adds coins, streaks, boosts and medals on top (show/engine.ts tally). */
 const KIND_TITLE = {
   code: { emoji: '🔢', title: 'מנעול קוד' },
   riddle: { emoji: '❓', title: 'חידה בחדר' },
@@ -39,13 +45,16 @@ function fmt(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-export default function Player({ config, onBack }: { config: GameConfig; onBack: () => void }) {
+export default function Player({ config, onBack, openLeague = false, challengerId = null }: { config: GameConfig; onBack: () => void; openLeague?: boolean; challengerId?: string | null }) {
   /* v10: progress is a per-game SESSION in localStorage (QA-05). Refresh, closing the tab or
      going back to the menu never erases it; only an explicit "התחל מחדש" does. */
   const gid = useMemo(() => gameId(config), [config]);
+  const lid = useMemo(() => leagueId(config), [config]);
   const saved = useMemo<SessionState | null>(() => loadSession(gid), [gid]);
-  const resumable = !!saved && !saved.finished && saved.results.length + saved.inventory.length + Object.keys(saved.carry).length > 0;
-  const [phase, setPhase] = useState<Phase>('intro');
+  /** the stored run was wiped (restart / next player): there is nothing left to continue */
+  const [wiped, setWiped] = useState(false);
+  const resumable = !wiped && !!saved && !saved.finished && saved.results.length + saved.inventory.length + Object.keys(saved.carry).length > 0;
+  const [phase, setPhase] = useState<Phase>(openLeague ? 'league' : 'intro');
   const [stageIdx, setStageIdx] = useState(0);
   const [results, setResults] = useState<StageResult[]>(() => (saved && !saved.finished ? saved.results.filter((r) => config.stageOrder.includes(r.type)) : []));
   const [prefer2D, setPrefer2D] = useState<boolean>(() => !!saved?.prefer2D);
@@ -64,6 +73,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
   const [penaltyShown, setPenaltyShown] = useState(0);
   const [runId, setRunId] = useState(0);
   const [lastResult, setLastResult] = useState<StageResult | null>(null);
+  const [lastExtra, setLastExtra] = useState({ boost: 0, streak: 0 });
   const [lastGranted, setLastGranted] = useState<string | null>(null);
   const [camStatus, setCamStatus] = useState<PermStatus>('unknown');
   const [compassStatus, setCompassStatus] = useState<PermStatus>('unknown');
@@ -75,6 +85,34 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
   const [itemNotes, setItemNotes] = useState<Record<string, string>>(() => (saved && !saved.finished ? saved.itemNotes : {}));
   const [inspect, setInspect] = useState<string | null>(null);
   const closeNoteTap = useMemo(() => tapProps(() => setInspect(null)), []);
+
+  /* v12 show state: the ref is the truth (written inside game events), the state mirrors it for rendering */
+  const [show, setShowState] = useState<ShowState>(() => (saved && !saved.finished ? readShow(saved.show) : newShow({ name: '', avatar: 0 })));
+  const showRef = useRef(show);
+  const patchShow = useCallback((next: Partial<ShowState>) => { showRef.current = { ...showRef.current, ...next }; setShowState(showRef.current); }, []);
+  const [league, setLeague] = useState<LeagueEntry[]>(() => loadLeague(lid));
+  /** the result to beat, fixed when a run starts so our own result never becomes our rival */
+  const pickRival = useCallback((l: LeagueEntry[]) => l.find((e) => e.id === challengerId) ?? l[0] ?? null, [challengerId]);
+  const [rival, setRival] = useState<LeagueEntry | null>(() => pickRival(league));
+  const [myEntry, setMyEntry] = useState<LeagueEntry | null>(null);
+  const [liveStreak, setLiveStreak] = useState(0);
+  const [pop, setPop] = useState<Pop | null>(null);
+  const popTimer = useRef(0);
+  const flash = useCallback((kind: Pop['kind'], text: string) => {
+    setPop({ id: Date.now() + Math.random(), kind, text });
+    window.clearTimeout(popTimer.current); popTimer.current = window.setTimeout(() => setPop(null), 1500);
+  }, []);
+  useEffect(() => () => window.clearTimeout(popTimer.current), []);
+  const mistakesRef = useRef(0);
+  const freeHintsRef = useRef(0);
+  /** streak while a stage is open; good answers are banked only when the stage is finished, so replaying one cannot farm it */
+  const streakRef = useRef(0);
+  const streakPendingRef = useRef(0);
+  const streakPeakRef = useRef(0);
+  const lastBadRef = useRef({ at: 0, streak: 0 });
+  const shieldAtRef = useRef(0);
+  /** set once when the final target opens: the same run is always the same league entry */
+  const finalAtRef = useRef(0);
 
   const pointsRef = useRef(0);
   const elapsedRef = useRef(0);
@@ -148,7 +186,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     const r = saveSession({
       v: 1, gameId: gid, results: resultsRef.current, inventory: inventoryRef.current, takenPickups: takenPickupsRef.current,
       itemNotes: itemNotesRef.current, carry: carryRef.current, playSeconds: playSecondsRef.current,
-      finished: gameFinishedRef.current, prefer2D: prefer2DRef.current, updatedAt: Date.now(),
+      finished: gameFinishedRef.current, prefer2D: prefer2DRef.current, show: showRef.current, updatedAt: Date.now(),
     });
     setSaveFailed(!r.ok);
     if (!r.ok && !saveWarned.current) { saveWarned.current = true; setNotice(`💾 ${SAVE_ERROR_TEXT[r.reason]}`); }
@@ -161,7 +199,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     const prev = carryRef.current[t];
     carryRef.current = {
       ...carryRef.current,
-      [t]: { points: Math.min(0, penaltyRef.current), hintsUsed: hintsRef.current, seconds: elapsedRef.current, attempts: prev?.attempts ?? 1 },
+      [t]: { points: Math.min(0, penaltyRef.current), hintsUsed: hintsRef.current, seconds: elapsedRef.current, attempts: prev?.attempts ?? 1, mistakes: mistakesRef.current, freeHints: freeHintsRef.current },
     };
   }, []);
 
@@ -182,7 +220,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
 
   /* total play time (wandering + puzzles), only while the game is on screen */
   useEffect(() => {
-    if (phase === 'intro' || phase === 'permissions' || phase === 'final') return;
+    if (phase === 'league' || phase === 'intro' || phase === 'permissions' || phase === 'final') return;
     const id = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       playSecondsRef.current += 1;
@@ -201,14 +239,14 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
   }, [persistNow]);
 
   /* persist the session on every meaningful state change (the refs mirror the committed state) */
-  const started = phase !== 'intro' && phase !== 'permissions';
+  const started = phase !== 'league' && phase !== 'intro' && phase !== 'permissions';
   useEffect(() => {
     resultsRef.current = results; inventoryRef.current = inventory; takenPickupsRef.current = takenPickups;
     itemNotesRef.current = itemNotes; prefer2DRef.current = prefer2D; gameFinishedRef.current = finished;
     startedRef.current = started;
     if (!started) return; // nothing new yet: keep the stored session untouched until the player continues or restarts
     persistNow();
-  }, [started, results, inventory, takenPickups, itemNotes, playTick, finished, prefer2D, persistNow]);
+  }, [started, results, inventory, takenPickups, itemNotes, playTick, finished, prefer2D, show, persistNow]);
 
   const releaseSession = useCallback(() => {
     releaseWakeLock(wakeLockRef.current); wakeLockRef.current = null;
@@ -221,27 +259,39 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     if (phase !== 'final') return;
     setFinished(true);
     releaseSession();
+    const t = tally(resultsRef.current, showRef.current, rival?.total ?? null);
+    const entry = makeEntry(lid, {
+      name: cleanName(showRef.current.player.name) || 'אורחים', avatar: showRef.current.player.avatar, total: t.total, seconds: t.seconds, stars: t.stars, coins: t.coins, medals: t.medals.length,
+      scores: config.stageOrder.map((s) => resultsRef.current.find((r) => r.type === s)?.score ?? 0), at: finalAtRef.current,
+    });
+    const l = addToLeague(lid, [entry]);
+    setMyEntry(entry); setLeague(l.league);
+    if (!l.saved) setNotice('💾 הדפדפן חוסם שמירה, ולכן התוצאה לא תישאר בטבלה אחרי סגירת הדף.');
     const fire = (x: number, delay: number) => window.setTimeout(() => {
       try { void confetti({ particleCount: 90, spread: 75, origin: { x, y: 0.6 } }); } catch { /* ignore */ }
     }, delay);
     fire(0.3, 0); fire(0.7, 250); fire(0.5, 500);
-  }, [phase, releaseSession]);
+  }, [phase, releaseSession, lid, config.stageOrder, rival]);
 
   const resetStage = useCallback(() => {
     pointsRef.current = 0; penaltyRef.current = 0; hintsRef.current = 0; elapsedRef.current = 0; finishedRef.current = false;
     setStagePoints(0); setPenaltyShown(0); setHintsUsed(0); setElapsed(0); setShownHint(null);
     setLastGranted(null);
+    mistakesRef.current = 0; freeHintsRef.current = 0;
+    streakRef.current = showRef.current.streak; streakPendingRef.current = 0; streakPeakRef.current = 0;
   }, []);
 
   const wipeProgress = useCallback(() => {
-    clearSession(gid);
+    clearSession(gid); setWiped(true);
     activeStageRef.current = null;
     carryRef.current = {}; playSecondsRef.current = 0;
     resultsRef.current = []; inventoryRef.current = []; takenPickupsRef.current = []; itemNotesRef.current = {}; gameFinishedRef.current = false;
     setResults([]); setStageIdx(0); setRunId((r) => r + 1); setFinished(false);
     setInventory([]); setTakenPickups([]); setItemNotes({}); setInspect(null); resetHousePose();
+    patchShow(newShow(showRef.current.player)); setMyEntry(null);
+    const l = loadLeague(lid); setLeague(l); setRival(pickRival(l));
     resetStage();
-  }, [gid, resetStage]);
+  }, [gid, lid, resetStage, patchShow, pickRival]);
 
   /** fresh = "התחל מחדש" (explicit); otherwise continue the stored session */
   const startGame = useCallback(async (fresh: boolean) => {
@@ -263,6 +313,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     if (c) {
       pointsRef.current = c.points; penaltyRef.current = c.points; hintsRef.current = c.hintsUsed; elapsedRef.current = c.seconds;
       setStagePoints(c.points); setPenaltyShown(Math.min(0, c.points)); setHintsUsed(c.hintsUsed); setElapsed(c.seconds);
+      mistakesRef.current = c.mistakes ?? 0; freeHintsRef.current = c.freeHints ?? 0;
       carryRef.current = { ...carryRef.current, [t]: { ...c, attempts: c.attempts + 1 } };
     }
     activeStageRef.current = t;
@@ -281,25 +332,67 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     buzz(25);
   }, [world, takenPickups]);
 
+  const takeCoin = useCallback((id: string) => {
+    const s = showRef.current;
+    if (s.coins.includes(id)) return;
+    patchShow({ coins: [...s.coins, id] });
+    const n = s.coins.length + 1;
+    sfx.coin(); buzz(15);
+    flash('coin', n === COINS.length ? 'כל המטבעות נמצאו!' : `מטבע! ${n}/${COINS.length}`);
+  }, [patchShow, flash]);
+
   const tryFinal = useCallback(() => {
     if (finalLockedReason) { showNotice(finalLockedReason); buzz(30); return; }
+    finalAtRef.current = Date.now();
     setPhase('final');
   }, [finalLockedReason, showNotice]);
 
   const api: StageApi = useMemo(() => ({
     addPoints: (n: number) => {
+      if (n < 0 && showRef.current.powers.shield > 0) {
+        // the shield eats this mistake: no points lost, no star lost, and the streak stands
+        patchShow({ powers: { ...showRef.current.powers, shield: showRef.current.powers.shield - 1 }, ...(Date.now() - lastBadRef.current.at < 60 ? { streak: lastBadRef.current.streak } : {}) });
+        if (Date.now() - lastBadRef.current.at < 60) streakRef.current = lastBadRef.current.streak;
+        shieldAtRef.current = Date.now();
+        flash('shield', '🛡️ המגן ספג את הטעות!');
+        persistNow();
+        return;
+      }
+      if (n < 0) mistakesRef.current += 1;
       pointsRef.current += n; setStagePoints(pointsRef.current);
       // a penalty is stored at once; a bonus is never banked, so it cannot be earned twice
       if (n < 0) { penaltyRef.current += n; setPenaltyShown(penaltyRef.current); persistNow(); }
     },
-    feedback: (kind: 'good' | 'bad') => { feedbackBuzz(kind); },
+    feedback: (kind: 'good' | 'bad') => {
+      feedbackBuzz(kind);
+      if (kind === 'good') {
+        const k = streakRef.current + 1; streakRef.current = k;
+        streakPeakRef.current = Math.max(streakPeakRef.current, k);
+        if (k % STREAK_EVERY === 0) { streakPendingRef.current += STREAK_POINTS; sfx.streak(); flash('streak', `🔥 רצף ${k}! +${STREAK_POINTS}`); } else sfx.good(k);
+        setLiveStreak(k);
+        return;
+      }
+      sfx.bad();
+      if (Date.now() - shieldAtRef.current < 60) return; // this mistake was absorbed by the shield
+      lastBadRef.current = { at: Date.now(), streak: showRef.current.streak };
+      streakRef.current = 0; setLiveStreak(0);
+      if (showRef.current.streak) patchShow({ streak: 0 });
+    },
     finish: () => {
       if (finishedRef.current) return;
       finishedRef.current = true;
       const t = config.stageOrder[stageIdxRef.current];
       const par = PAR_SECONDS[t];
       const timeBonus = Math.max(0, Math.round(100 * (1 - elapsedRef.current / (2 * par))));
-      const score = Math.max(0, 200 + timeBonus + pointsRef.current - 50 * hintsRef.current);
+      const paidHints = Math.max(0, hintsRef.current - freeHintsRef.current);
+      const score = Math.max(0, 200 + timeBonus + pointsRef.current - 50 * paidHints);
+      const sh = showRef.current; const boosted = sh.powers.boost > 0;
+      patchShow({
+        stages: { ...sh.stages, [t]: { stars: starsFor(mistakesRef.current, paidHints), mistakes: mistakesRef.current, hints: paidHints } },
+        streak: streakRef.current, bestStreak: Math.max(sh.bestStreak, streakPeakRef.current), streakBonus: sh.streakBonus + streakPendingRef.current,
+        boostBonus: sh.boostBonus + (boosted ? BOOST_POINTS : 0), powers: { ...sh.powers, boost: sh.powers.boost - (boosted ? 1 : 0) },
+      });
+      setLastExtra({ boost: boosted ? BOOST_POINTS : 0, streak: streakPendingRef.current });
       const res: StageResult = { type: t, score, seconds: elapsedRef.current, hintsUsed: hintsRef.current };
       setLastResult(res);
       // a stage is recorded once, however many taps / timers fire
@@ -319,14 +412,21 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
       flushSession(); // the result replaces the carry in one write
       setPhase('stage-done');
     },
-  }), [config.stageOrder, world, persistNow, flushSession, stageLabel]);
+  }), [config.stageOrder, world, persistNow, flushSession, stageLabel, patchShow, flash]);
 
   useEffect(() => { stageIdxRef.current = stageIdx; }, [stageIdx]);
 
-  const useHint = () => {
+  const useHint = (withCoins = false) => {
     const hints = (content as { hints: string[] }).hints ?? [];
     if (hintsRef.current >= hints.length) return;
     const next = hints[hintsRef.current];
+    const sh = showRef.current;
+    if (withCoins) {
+      if (purse(sh) < HINT_COINS) return;
+      patchShow({ coinsSpent: sh.coinsSpent + HINT_COINS }); freeHintsRef.current += 1; sfx.coin();
+    } else if (sh.powers.hint > 0) {
+      patchShow({ powers: { ...sh.powers, hint: sh.powers.hint - 1 } }); freeHintsRef.current += 1; flash('hint', '💡 רמז במתנה!');
+    }
     hintsRef.current += 1; setHintsUsed(hintsRef.current);
     setShownHint(next);
     persistNow(); // a paid hint is stored at once
@@ -334,8 +434,9 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
   };
 
   const restart = () => { startedRef.current = false; wipeProgress(); setPhase('intro'); };
+  const nextPlayer = () => { patchShow({ player: { name: '', avatar: (showRef.current.player.avatar + 1) % 8 } }); restart(); window.scrollTo(0, 0); };
   /** leave an unfinished stage for the house — the session and the stage's penalties stay */
-  const backToHouse = () => { persistNow(); activeStageRef.current = null; setShownHint(null); setPhase('house'); };
+  const backToHouse = () => { persistNow(); activeStageRef.current = null; setShownHint(null); setLiveStreak(0); setPhase('house'); };
   /** leave the game for the menu — progress is kept and can be continued */
   const exitToMenu = () => { persistNow(); activeStageRef.current = null; onBack(); };
 
@@ -376,26 +477,40 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     </div>
   );
 
+  const leagueName = displayName(config.celebrantName) || config.celebrantName;
+  const canBuyHint = hintsUsed < allHints.length && show.powers.hint === 0 && purse(show) >= HINT_COINS;
+  /** coins, streak and powers of the open stage + the two decorations that never block a tap */
+  const showBar = (
+    <>
+      <div className="sh-stagebar"><StatusStrip show={{ ...show, streak: liveStreak }} coins={purse(show)} />
+        {canBuyHint ? <button type="button" className="sh-buy" data-testid="buy-hint" onClick={() => useHint(true)}>רמז ב־{HINT_COINS} <Coin size={18} /></button> : null}
+        <MuteButton className="sh-round sh-round-s" /></div>
+      <PopLayer pop={pop} />
+      <TitleCard key={`${type}-${runId}`} n={results.length + 1} of={config.stageOrder.length} {...stageLabel(type)} />
+    </>
+  );
+
+  if (phase === 'league') {
+    return (
+      <LeagueScreen config={config} gid={lid} celebrant={leagueName} league={league}
+        onAdd={(e) => { const l = addToLeague(lid, [e]).league; setLeague(l); setRival(pickRival(l)); }}
+        onRemove={(e) => { if (window.confirm(`להסיר את ${e.name} מהטבלה?`)) { const l = removeFromLeague(lid, e.id); setLeague(l); setRival(pickRival(l)); } }}
+        onBack={() => { if (myEntry) setPhase('final'); else if (openLeague) onBack(); else setPhase('intro'); }}
+        onPlay={() => { if (myEntry) nextPlayer(); else setPhase('intro'); }} />
+    );
+  }
+
   if (phase === 'intro') {
     return (
       <div className="screen-enter" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <Clapper />
         <ScreenTitle emoji="🎬" title={`המשחק של ${celeb}`} subtitle="תיבת בריחה דיגיטלית · הרפתקה בבית" />
+        {resumable ? null : <PlayerCard name={show.player.name} avatar={show.player.avatar} onChange={(name, avatar) => patchShow({ player: { name, avatar } })} />}
+        {rival ? <RivalBanner rival={rival} challenge={rival.id === challengerId} /> : null}
         <div className="card" style={{ border: '2.5px solid var(--gold)' }}>
           <h2 className="section-title">🎯 המטרה</h2>
           <p style={{ fontWeight: 700, lineHeight: 1.55, margin: 0 }}>{world.goal}</p>
-        </div>
-        <div className="card">
-          <h2 className="section-title">איך משחקים?</h2>
-          <p>🏠 <strong>מסתובבים בבית</strong> — חדר חדר, כמו בהרפתקאות של פעם.</p>
-          <p>✨ <strong>לוחצים על חפצים זוהרים</strong> — חלקם פותחים מיני־משחקים, ובחלקם החידה נמצאת ממש בתוך החדר.</p>
-          <p>🎒 <strong>אוספים פריטים</strong> — מפתחות ורמזים שתצטרכו בהמשך.</p>
-          <p>🔐 <strong>היעד הסופי נעול</strong> עד שתסיימו את כל השלבים ותאספו את מה שצריך.</p>
-          <hr className="divider" />
-          <h3 className="section-title">איך מנקדים?</h3>
-          <p>⭐ <strong>בסיס 200 לכל שלב</strong>, בונוס מהירות (עד 100) ובונוסים על משימות בתוך השלב.</p>
-          <p>❌ <strong>טעויות ורמזים מורידים נקודות</strong> (רמז עולה 50) — השתמשו בחוכמה!</p>
-          <div style={{ height: 8 }} />
+          <div style={{ height: 14 }} />
           {resumable ? (
             <>
               <div className="note" data-testid="resume-note" style={{ textAlign: 'center' }}>💾 יש לכם משחק שמור: הושלמו <strong>{results.length} מתוך {config.stageOrder.length}</strong> שלבים{inventory.length ? ` · ${inventory.length} פריטים בתיק` : ''}.</div>
@@ -407,6 +522,20 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
           ) : (
             <button type="button" className="btn btn-coral btn-big" onClick={() => setPhase('permissions')}>קדימה, בואו נתחיל ▶</button>
           )}
+        </div>
+        <div className="card">
+          <h2 className="section-title">איך משחקים?</h2>
+          <p>🏠 <strong>מסתובבים בבית</strong> — חדר חדר, כמו בהרפתקאות של פעם.</p>
+          <p>✨ <strong>לוחצים על חפצים זוהרים</strong> — חלקם פותחים מיני־משחקים, ובחלקם החידה נמצאת ממש בתוך החדר.</p>
+          <p>🎒 <strong>אוספים פריטים</strong> — מפתחות ורמזים שתצטרכו בהמשך.</p>
+          <p>🔐 <strong>היעד הסופי נעול</strong> עד שתסיימו את כל השלבים ותאספו את מה שצריך.</p>
+          <hr className="divider" />
+          <h3 className="section-title">איך מנקדים?</h3>
+          <p>⭐ <strong>בסיס 200 לכל שלב</strong>, בונוס מהירות (עד 100) ובונוסים על משימות בתוך השלב.</p>
+          <p>❌ <strong>טעויות ורמזים מורידים נקודות</strong> (רמז עולה 50) — השתמשו בחוכמה!</p>
+          <hr className="divider" />
+          <h3 className="section-title">איך זוכים בפרסים?</h3>
+          <RulesCard />
           <div style={{ height: 8 }} />
           <button type="button" className="btn btn-ghost" style={{ color: 'var(--wood-dark)', boxShadow: 'inset 0 0 0 2px var(--wood)', width: '100%' }} onClick={onBack}>🏠 חזרה הביתה</button>
         </div>
@@ -474,7 +603,9 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
     }));
     return (
       <div className={webglOk ? undefined : 'screen-enter'} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {use3D ? null : <div className="sh-stagebar"><StatusStrip show={show} coins={purse(show)} /><MuteButton className="sh-round sh-round-s" /></div>}
         {use3D ? null : inventoryBar}
+        <PopLayer pop={pop} />
         {use3D ? (
           <Suspense fallback={<div className="card" style={{ textAlign: 'center', fontWeight: 800 }}>טוען את הבית… 🏠</div>}>
             <House3D
@@ -490,6 +621,10 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
               inventory={inventory.map((id) => ({ id, label: world.items[id]?.label ?? id, emoji: world.items[id]?.emoji ?? '📦' }))}
               onExit={exitToMenu}
               onInspectItem={setInspect}
+              coins={show.coins}
+              onCoin={takeCoin}
+              hudExtra={<><span className="house3d-inv-chip house3d-coins" data-testid="coin-count"><Coin size={17} /> <b>{purse(show)}</b><small>{show.coins.length}/{COINS.length}</small></span></>}
+              soundButton={<MuteButton className="house3d-exit" />}
               onSwitch2D={() => setPrefer2D(true)}
             />
           </Suspense>
@@ -499,6 +634,8 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
             spots={spots}
             takenPickups={takenPickups}
             finalLockedReason={finalLockedReason}
+            coins={show.coins}
+            onCoin={takeCoin}
             onStage={enterStage}
             onPickup={takePickup}
             onFinal={tryFinal}
@@ -531,9 +668,10 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
           {penaltyShown < 0 ? <span className="hud-item" data-testid="hud-mistakes"><span className="hud-label">טעויות:</span><span className="hud-value"><Signed value={penaltyShown} /></span></span> : null}
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <button type="button" className="btn btn-mustard hint-btn" disabled={hintsLeft <= 0} onClick={useHint}>💡 רמז −50{hintsLeft > 0 ? ` · נותרו ${hintsLeft}` : ''}</button>
+          <button type="button" className="btn btn-mustard hint-btn" disabled={hintsLeft <= 0} onClick={() => useHint()}>💡 רמז {show.powers.hint > 0 ? 'במתנה' : '−50'}{hintsLeft > 0 ? ` · נותרו ${hintsLeft}` : ''}</button>
           <button type="button" className="btn btn-ghost" data-testid="back-to-house" onClick={backToHouse}>🏠 חזרה לבית</button>
         </div>
+        {showBar}
         {inventory.length > 0 ? inventoryBar : null}
         {usedHintsEl}
         {placement?.inRoom ? (
@@ -570,9 +708,10 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
           {penaltyShown < 0 ? <span className="hud-item" data-testid="hud-mistakes"><span className="hud-label">טעויות:</span><span className="hud-value"><Signed value={penaltyShown} /></span></span> : null}
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <button type="button" className="btn btn-mustard hint-btn" disabled={hintsLeft <= 0} onClick={useHint}>💡 רמז −50{hintsLeft > 0 ? ` · נותרו ${hintsLeft}` : ''}</button>
+          <button type="button" className="btn btn-mustard hint-btn" disabled={hintsLeft <= 0} onClick={() => useHint()}>💡 רמז {show.powers.hint > 0 ? 'במתנה' : '−50'}{hintsLeft > 0 ? ` · נותרו ${hintsLeft}` : ''}</button>
           <button type="button" className="btn btn-ghost" data-testid="back-to-house" onClick={backToHouse}>🏠 חזרה לבית</button>
         </div>
+        {showBar}
         <p className="muted" style={{ margin: 0, color: 'rgba(255,246,233,.8)' }}>{saveFailed ? 'חזרה לבית לא מוחקת את המשחק' : 'חזרה לבית שומרת את המשחק'}; השלב הזה יתחיל מחדש, עם הרמזים והטעויות שכבר נספרו.</p>
         {inventory.length > 0 ? inventoryBar : null}
         {usedHintsEl}
@@ -585,14 +724,21 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
   if (phase === 'stage-done' && lastResult) {
     const grantedItem = lastGranted ? world.items[lastGranted] : null;
     const doneLabel = stageLabel(lastResult.type);
+    const doneInfo = show.stages[lastResult.type] ?? { stars: 1 as const, mistakes: 0, hints: lastResult.hintsUsed };
     return (
       <div className="screen-enter" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <Clapper />
         <ScreenTitle emoji="🎉" title="סיימת את השלב!" subtitle={`${doneLabel.emoji} ${doneLabel.title}`} />
-        <div className="card pop-in" style={{ textAlign: 'center' }}>
-          <p className="muted" style={{ margin: 0 }}>נקודות בשלב הזה</p>
+        <div className="sh-done">
+          <StageStars info={doneInfo} />
+          <p className="sh-why">{starsReason(doneInfo)}</p>
           <div className="big-score">{lastResult.score}</div>
+          <p>נקודות בשלב הזה{lastExtra.streak ? ` · 🔥 +${lastExtra.streak} על רצף` : ''}{lastExtra.boost ? ` · 🚀 +${lastExtra.boost} טורבו` : ''}</p>
           <p>⏱ זמן: {fmt(lastResult.seconds)} · 💡 רמזים: {lastResult.hintsUsed}</p>
+          {rival ? <Duel rival={rival} config={config} results={results} last={lastResult} /> : null}
+        </div>
+        {allStagesDone ? null : <BoxPick show={show} stageIndex={config.stageOrder.indexOf(lastResult.type)} picked={show.boxes[lastResult.type]} onPick={(i: number, p: Power) => { const s = showRef.current; if (s.boxes[lastResult.type] === undefined) patchShow({ ...applyPower(s, p), boxes: { ...s.boxes, [lastResult.type]: i } }); }} />}
+        <div className="card" style={{ textAlign: 'center' }}>
           {grantedItem ? (
             <div className="note" style={{ textAlign: 'center' }}><strong>🎒 קיבלתם לתיק:</strong> {grantedItem.emoji} {grantedItem.label}</div>
           ) : null}
@@ -616,14 +762,15 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
   }
 
   // final
+  const finalTally = tally(results, show, rival?.total ?? null);
   return (
     <div className="screen-enter" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <Clapper />
       <ScreenTitle emoji="🏆" title="פתחתם את היעד הסופי!" subtitle={`סיימתם את תיבת הבריחה של ${celeb}`} />
+      {myEntry ? <Finale config={config} gid={lid} celebrant={leagueName} tally={finalTally} me={myEntry} league={league} onLeague={() => { setPhase('league'); window.scrollTo(0, 0); }} onNext={nextPlayer} /> : null}
       <div className="card" style={{ textAlign: 'center' }}>
-        <div style={{ fontSize: 44 }}>🎁</div>
         <p style={{ fontWeight: 800, fontSize: 19 }}>🎉 פתחתם את: {world.finalTarget.label} — כל הכבוד!</p>
-        <p className="muted" style={{ margin: 0 }}>ניקוד סופי</p>
+        <p className="muted" style={{ margin: 0 }}>נקודות מהשלבים (לפני בונוסים)</p>
         <div className="big-score">{totalScore}</div>
         <p data-testid="final-times">🧩 זמן פתרון החידות: <strong>{fmt(totalTime)}</strong> · ⏱ זמן משחק כולל: <strong>{fmt(playSecondsRef.current)}</strong></p>
         <p className="muted" style={{ margin: 0 }}>זמן המשחק הכולל כולל גם שיטוט בבית; זמן שבו הלשונית הייתה ברקע לא נספר.</p>
@@ -633,6 +780,7 @@ export default function Player({ config, onBack }: { config: GameConfig; onBack:
             <div className="breakdown-row" key={r.type}>
               <span>{stageLabel(r.type).emoji}</span>
               <span style={{ flex: 1 }}>{stageLabel(r.type).title}</span>
+              <span className="sh-row-stars" aria-label={`${show.stages[r.type]?.stars ?? 1} כוכבים`}>{'★'.repeat(show.stages[r.type]?.stars ?? 1)}</span>
               <span>⭐ {r.score}</span><span className="muted">{fmt(r.seconds)}</span>
             </div>
           ))}

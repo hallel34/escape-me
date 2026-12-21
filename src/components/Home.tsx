@@ -1,5 +1,7 @@
 import type { GameConfig } from '../types';
 import { displayName } from '../validation';
+import type { LeagueEntry } from '../show/engine';
+import { RivalBanner } from '../show/parts';
 import './home.css';
 
 /**
@@ -8,13 +10,17 @@ import './home.css';
  * door ajar) with the title on a lit brass marquee and two tactile plaques.
  * No flat gradient, no emoji hero — the place itself is the invitation.
  */
-export default function Home({ config, source, progress, hasDraft, otherGame, onCreate, onPlay }: {
+export default function Home({ config, source, progress, hasDraft, otherGame, onCreate, onPlay, onLeague, leader, challenger }: {
   config: GameConfig; source: 'link' | 'own' | 'demo';
   /** unfinished session of this game, if any */
   progress: { done: number; total: number } | null;
   hasDraft: boolean;
   otherGame: { label: string; pick: () => void } | null;
-  onCreate: () => void; onPlay: () => void;
+  onCreate: () => void; onPlay: () => void; onLeague: () => void;
+  /** best result of this game on this device */
+  leader: LeagueEntry | null;
+  /** who sent the challenge link, if it is one */
+  challenger: LeagueEntry | null;
 }) {
   const isDemo = source === 'demo';
   const isLink = source === 'link';
@@ -46,6 +52,8 @@ export default function Home({ config, source, progress, hasDraft, otherGame, on
             <span className="btn-plaque-label">{progress ? '▶ המשך משחק' : '▶ לשחק'}</span>
             <span className="btn-plaque-sub" data-testid="home-play-sub">המשחק של {name} · {progress ? `הושלמו ${progress.done} מתוך ${progress.total}` : `${config.stageOrder.length} שלבים`}</span>
           </button>
+          {challenger ? <RivalBanner rival={challenger} challenge /> : null}
+          <div className="sh-home-row"><button type="button" className="btn btn-ghost" data-testid="home-league" onClick={onLeague}>🏆 {leader ? `טבלת האלופים · ${leader.name} ${leader.total}` : 'טבלת האלופים'}</button></div>
           {otherGame ? <button type="button" className="btn btn-ghost" data-testid="home-other-game" onClick={otherGame.pick}>↔ מעבר אל: {otherGame.label}</button> : null}
           {isLink ? <button type="button" className="home-create-link" data-testid="home-create-link" onClick={onCreate}>{hasDraft ? 'רוצים ליצור משחק משלכם? ממשיכים את הטיוטה' : 'רוצים ליצור משחק משלכם?'}</button> : null}
           <p className="home-foot">נוצר באהבה לחגיגת בת המצווה · EscapeMe</p>
