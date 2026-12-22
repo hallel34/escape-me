@@ -1,104 +1,16 @@
-/* EventsCalendar — אירועים משמעותיים */
-.ec-board {
-  /* v2: a real cork board — the notes are pinned to actual cork */
-  background:
-    radial-gradient(circle 3px at 18px 18px, rgba(0,0,0,.28) 96%, transparent),
-    radial-gradient(circle 3px at calc(100% - 18px) 18px, rgba(0,0,0,.28) 96%, transparent),
-    linear-gradient(160deg, rgba(146,102,52,.16), rgba(110,74,34,.22)),
-    url('../assets/tex-cork.jpg');
-  background-size: auto, auto, auto, cover;
-  border: 3px solid var(--wood-dark);
-  border-radius: 16px;
-  padding: 16px 12px 14px;
-  box-shadow: inset 0 2px 14px rgba(0,0,0,.35), 0 8px 18px rgba(0,0,0,.25);
-}
-.ec-board-head {
-  text-align: center;
-  color: #FFF6E9;
-  font-size: 19px;
-  font-weight: 900;
-  text-shadow: 0 2px 5px rgba(0,0,0,.5);
-  margin-bottom: 14px;
-  background: rgba(42,30,23,.35);
-  border-radius: 10px;
-  padding: 8px 6px;
-}
-.ec-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px 12px;
-}
-.ec-note {
-  position: relative;
-  width: 100%;
-  min-height: 92px;
-  border: none;
-  cursor: pointer;
-  font-family: inherit;
-  text-align: right;
-  font-size: 15px;
-  line-height: 1.35;
-  transform: rotate(var(--rot, 0deg));
-  transition: transform .16s ease, box-shadow .16s ease;
-}
+/* a real cork board: slips of paper held by brass pins */
+.ec-board { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 10px; padding: 16px 12px 14px; border: 6px solid #4B3221; border-radius: 12px; background: linear-gradient(rgba(90,58,28,.12), rgba(90,58,28,.2)), url('../assets/tex-cork.jpg') center / cover; box-shadow: inset 0 2px 12px rgba(0,0,0,.45), 0 12px 28px rgba(0,0,0,.4); }
+.ec-note { position: relative; display: grid; align-content: center; gap: 2px; min-height: 66px; padding: 12px 10px 8px; border: 0; border-radius: 3px; background: var(--bg-note, #FFF6DC); color: #3A2A18; font: inherit; font-size: 15.5px; font-weight: 600; line-height: 1.3; text-align: center; cursor: pointer; transform: rotate(var(--rot, 0deg)); box-shadow: 0 5px 10px rgba(0,0,0,.35); transition: transform .18s var(--ease), box-shadow .18s; }
 .ec-note:active { transform: rotate(var(--rot, 0deg)) scale(.97); }
-.ec-note.selected {
-  transform: rotate(0deg) translateY(-6px) scale(1.04);
-  box-shadow: 0 0 0 3.5px var(--gold), 0 16px 24px rgba(0,0,0,.4);
-  z-index: 2;
-}
-.ec-note.locked {
-  background: linear-gradient(180deg, #D8F2D2, #B7E3B0) !important;
-  transform: rotate(0deg);
-  cursor: default;
-  box-shadow: 0 0 0 2.5px var(--green), 0 8px 16px rgba(0,0,0,.3);
-}
-.ec-pin {
-  position: absolute;
-  top: -13px;
-  inset-inline-start: 10px;
-  font-size: 19px;
-  filter: drop-shadow(0 3px 3px rgba(0,0,0,.4));
-}
-.ec-check {
-  position: absolute;
-  bottom: 7px;
-  inset-inline-end: 8px;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--green);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 900;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 2px 6px rgba(0,0,0,.3);
-}
-.ec-counter {
-  text-align: center;
-  font-weight: 800;
-  margin: 12px 0 8px;
-  min-height: 22px;
-}
-.ec-msg {
-  text-align: center;
-  font-weight: 800;
-  border-radius: 12px;
-  padding: 10px 12px;
-  margin-top: 12px;
-}
-.ec-msg.bad { background: #FDE3D8; color: var(--coral-dark); border: 2px solid var(--coral); }
-.ec-msg.good { background: #E4F3DF; color: var(--green-dark); border: 2px solid var(--green); }
-.ec-success {
-  margin-top: 14px;
-  text-align: center;
-  font-size: 19px;
-  font-weight: 900;
-  color: var(--green-dark);
-  background: linear-gradient(180deg, #E4F3DF, #CDEBC8);
-  border: 2px solid var(--green);
-  border-radius: 14px;
-  padding: 12px;
-}
+.ec-note small { display: inline-flex; align-items: center; justify-content: center; gap: 3px; font-size: 13px; font-weight: 700; }
+.ec-pin { position: absolute; top: -5px; left: 50%; width: 13px; height: 13px; margin-left: -6px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #D9D2C8, #857A6E); box-shadow: 0 3px 4px rgba(0,0,0,.45); }
+.ec-note.selected { z-index: 2; transform: translateY(-3px) scale(1.03); box-shadow: 0 0 0 3.5px #2A1905, 0 0 0 6.5px var(--brass-hi), 0 14px 22px rgba(0,0,0,.5); }
+.ec-note.selected .ec-pin { background: radial-gradient(circle at 35% 30%, #FFF0BF, #C58A2B); width: 17px; height: 17px; margin-left: -8px; top: -8px; }
+.ec-note.locked { transform: none; cursor: default; background: #DDF0DC; box-shadow: 0 0 0 2.5px #2F6B44, 0 5px 10px rgba(0,0,0,.35); } .ec-note.locked small { color: #1F5A35; }
+.ec-note.was-wrong { background: #E2D6C6; } .ec-note.was-wrong > span:nth-child(2) { text-decoration: line-through; } .ec-note.was-wrong small { color: #8A2A12; }
+.ec-note.shake { animation: shake .45s ease; } .ec-note.wiggle { animation: wiggle .4s ease 1; }
+.ec-foot { display: grid; gap: 6px; }
+.ec-counter { text-align: center; font-weight: 600; color: var(--cream-2); } .ec-counter b { color: var(--brass-hi); font-size: 18px; }
+@media (prefers-reduced-motion: reduce) { .ec-note.shake, .ec-note.wiggle { animation: none; } }
+@media (min-width: 620px) { .ec-board { padding: 20px 18px; gap: 18px 16px; } .ec-note { min-height: 78px; font-size: 17px; } }
+@media (max-height: 480px) and (orientation: landscape) { .ec-board { grid-template-columns: repeat(4, 1fr); } }

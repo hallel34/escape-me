@@ -19,6 +19,7 @@ import { feedbackBuzz } from '../lib/device';
 import HouseMap, { pinClass } from './creator/HouseMap';
 import type { MapPin } from './creator/HouseMap';
 import { StageArt } from './creator/art';
+import { Icon } from '../ui/icons';
 import { Chest } from '../show/art';
 import { DEFAULT_PRIZES, PRIZE_MAX, TIER_META } from '../show/engine';
 import '../show/show.css';
@@ -181,7 +182,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
           ))}</ul>
         </div>
       ) : (
-        <div className="ok-box" role="status" data-testid="ready-ok">✅ המשחק פתיר ומוכן: 5 שלבים שונים, כל חפץ פנוי, ויש דרך לפתוח את היעד הסופי.</div>
+        <div className="ok-box" role="status" data-testid="ready-ok">המשחק פתיר ומוכן: 5 שלבים שונים, כל חפץ פנוי, ויש דרך לפתוח את היעד הסופי.</div>
       )}
       {readiness.warnings.length > 0 ? (
         <div className="warn-box" data-testid="config-warnings">
@@ -214,11 +215,11 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
   const hotspotOptions = (room: RoomId, kind: PieceKind, id: string, current: string) =>
     (ROOMS.find((r) => r.id === room)?.hotspots ?? []).map((h) => {
       const owner = ownerOf(room, h.id, kind, id);
-      return { value: h.id, label: owner ? `🚫 ${h.label} — תפוס (${owner})` : `${h.emoji} ${h.label}`, disabled: !!owner && h.id !== current };
+      return { value: h.id, label: owner ? `${h.label} — תפוס (${owner})` : `${h.emoji} ${h.label}`, disabled: !!owner && h.id !== current };
     });
   const spotWarning = (room: RoomId, hotspot: string, kind: PieceKind, id: string) => {
     const owner = ownerOf(room, hotspot, kind, id);
-    return owner ? <p className="spot-conflict" role="alert">⚠️ החפץ הזה כבר תפוס על ידי {owner} — בחרו חפץ אחר.</p> : null;
+    return owner ? <p className="spot-conflict" role="alert">החפץ הזה כבר תפוס על ידי {owner} — בחרו חפץ אחר.</p> : null;
   };
 
   /* ---- v11 placement screen: "pieces" (5 stages, hidden items, final target) on the house map ---- */
@@ -235,11 +236,14 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
     return `פריט נסתר · ${pk ? world.items[pk.itemId]?.label ?? '' : ''}`;
   };
   const pinLabel = (u: { kind: PieceKind; id: string }): string =>
-    u.kind === 'stage' ? String(selected.indexOf(u.id as StageType) + 1) : u.kind === 'final' ? '🔐' : '🧺';
+    u.kind === 'stage' ? String(selected.indexOf(u.id as StageType) + 1) : u.kind === 'final' ? 'יעד' : 'פריט';
   const active: { kind: PieceKind; id: string } | null =
     openStage && selected.includes(openStage) ? { kind: 'stage', id: openStage }
       : openExtra === 'final' ? { kind: 'final', id: 'final' }
         : openExtra && world.pickups.some((p) => p.id === openExtra) ? { kind: 'pickup', id: openExtra } : null;
+  /** what is drawn inside the round pin: a number for a stage, an icon for an item / the final target */
+  const pinMark = (u: { kind: PieceKind; id: string }): ReactNode =>
+    u.kind === 'stage' ? pinLabel(u) : <Icon name={u.kind === 'final' ? 'lock' : 'bag'} size={15} />;
   const isActive = (u: { kind: PieceKind; id: string }) => !!active && active.kind === u.kind && active.id === u.id;
   const activeUse = active ? uses.find(isActive) ?? null : null;
   const viewRoom: RoomId | null = mapRoom ?? (activeUse?.room as RoomId | undefined) ?? null;
@@ -303,15 +307,15 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
           setDraft({ ...draft, contents: { ...draft.contents, 'photo-puzzle': { ...draft.contents['photo-puzzle'], imageUrl: r.dataUrl } as StageContent } });
         } catch (err) { console.warn('[EscapeMe] could not compress the photo for sharing', err); }
       }
-      if (hasRecording(base)) notes.push('🎙️ ההקלטה הקולית לא עוברת בקישור — היא נשמרת רק במכשיר הזה ובקובץ JSON. מי שיפתח את הקישור ישמע הקראה אוטומטית של הטקסט. כדי להעביר גם את ההקלטה, שלחו את קובץ ה־JSON ("ייצוא JSON").');
+      if (hasRecording(base)) notes.push('ההקלטה הקולית לא עוברת בקישור — היא נשמרת רק במכשיר הזה ובקובץ JSON. מי שיפתח את הקישור ישמע הקראה אוטומטית של הטקסט. כדי להעביר גם את ההקלטה, שלחו את קובץ ה־JSON ("ייצוא JSON").');
       const link = `${window.location.origin}${window.location.pathname}#g=${encodeConfig(stripHeavy(base))}`;
       if (link.length > SHARE_LINK_SAFE_LENGTH) {
-        notes.push(`⚠️ הקישור ארוך מאוד (${Math.round(link.length / 1000)} אלף תווים) ועלול להיחתך בוואטסאפ. הקטינו או הסירו את התמונה, או שלחו קובץ JSON במקום.`);
+        notes.push(`הקישור ארוך מאוד (${Math.round(link.length / 1000)} אלף תווים) ועלול להיחתך בוואטסאפ. הקטינו או הסירו את התמונה, או שלחו קובץ JSON במקום.`);
       }
       setShareNote(notes.length ? notes.join('\n') : null);
       try {
         await navigator.clipboard.writeText(link);
-        setCopied(true); showToast('הקישור הועתק! 🔗'); window.setTimeout(() => setCopied(false), 2000);
+        setCopied(true); showToast('הקישור הועתק!'); window.setTimeout(() => setCopied(false), 2000);
       } catch (err) {
         console.warn('[EscapeMe] clipboard unavailable — showing the link instead', err);
         window.prompt('העתיקו את הקישור לשיתוף:', link);
@@ -344,7 +348,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
     if (!Object.keys(show).length) delete next.show; // an untouched game keeps its id and its link
     setDraft(next);
   };
-  const pins: MapPin[] = uses.map((u) => ({ use: u, label: pinLabel(u), title: pieceLabel(u) }));
+  const pins: MapPin[] = uses.map((u) => ({ use: u, label: pinMark(u), title: pieceLabel(u) }));
   const roomsUsed = new Set(uses.filter((u) => u.kind === 'stage').map((u) => u.room)).size;
   const displayName = draft.celebrantName.trim();
   const missing = 5 - selected.length;
@@ -357,17 +361,17 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
   );
 
   return (
-    <div className="cr" ref={rootRef}>
+    <div className="cr wide" ref={rootRef}>
       <header className="stepper">
         <div className="cr-topline">
-          <strong className="cr-title" ref={titleRef} tabIndex={-1} data-testid="creator-title">🎬 במאי · {STEPS[step]}</strong>
-          <span className={`autosave-status${storageError ? ' failed' : ''}`} role="status">{savedAt ? <>✓ נשמר<span className="autosave-long"> אוטומטית</span></> : storageError ? '⚠️ השמירה נכשלה' : null}</span>
+          <strong className="cr-title" ref={titleRef} tabIndex={-1} data-testid="creator-title">במאי · {STEPS[step]}</strong>
+          <span className={`autosave-status${storageError ? ' failed' : ''}`} role="status">{savedAt ? <><Icon name="check" size={15} /> נשמר<span className="autosave-long"> אוטומטית</span></> : storageError ? 'השמירה נכשלה' : null}</span>
         </div>
         <ol className="stepper-steps" aria-label="שלבי הבנייה">
           {STEP_SHORT.map((s, i) => (
             <li key={s} className={`stepper-step${i === step ? ' active' : ''}${i < step ? ' done' : ''}`}>
               <button type="button" disabled={stepLocked(i)} aria-current={i === step ? 'step' : undefined} aria-label={`מעבר אל ${i + 1}: ${STEPS[i]}`} onClick={() => { if (i !== step) setStep(i); }}>
-                <span className="stepper-dot" aria-hidden="true">{i < step ? '✓' : i + 1}</span>
+                <span className="stepper-dot" aria-hidden="true">{i < step ? <Icon name="check" size={16} /> : i + 1}</span>
                 <span className="stepper-label" aria-hidden="true">{s}</span>
               </button>
             </li>
@@ -377,12 +381,12 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
 
       {storageError ? (
         <div className="app-banner app-banner-error" role="alert" data-testid="storage-error">
-          <span>💾 {storageError}</span>
-          <button type="button" className="btn btn-green" onClick={downloadJSON}>⬇ ייצוא JSON עכשיו</button>
+          <span>{storageError}</span>
+          <button type="button" className="btn btn-coral" onClick={downloadJSON}>ייצוא JSON עכשיו</button>
         </div>
       ) : null}
 
-      <div className="cr-body" key={step}>
+      <div className={`cr-body cr-step-${step}`} key={step}>
         {head.title ? (
           <div className="cr-hero">
             <h2>{head.title}</h2>
@@ -405,18 +409,17 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
               </label>
             </div>
             <div className="quick-path">
-              <div className="quick-path-icon" aria-hidden="true">⚡</div>
               <div className="quick-path-text">
                 <strong>מסלול מהיר</strong>
                 <p>כתבו שם — והתבנית המוכנה (5 חידות, מיקומים, תיק ויעד סופי) כבר פתירה. אחר כך אפשר לחזור ולהחליף פרטים אישיים, חידה אחת בכל פעם.</p>
               </div>
-              <button type="button" className="btn btn-coral" data-testid="quick-path" disabled={!!nameError} onClick={() => setStep(4)}>⚡ דלגו ישר לסיום ולמשחק</button>
+              <button type="button" className="btn btn-teal" data-testid="quick-path" disabled={!!nameError} onClick={() => setStep(4)}>דלגו ישר לסיום ולמשחק</button>
             </div>
             <ol className="cr-ahead" aria-label="מה מחכה בהמשך">
-              <li><span aria-hidden="true">🎲</span>בוחרים 5 משחקונים</li>
-              <li><span aria-hidden="true">🏠</span>ממקמים אותם בבית</li>
-              <li><span aria-hidden="true">✏️</span>מתאימים אישית</li>
-              <li><span aria-hidden="true">🔗</span>שולחים קישור</li>
+              <li><Icon name="list" size={20} />בוחרים 5 משחקונים</li>
+              <li><Icon name="home" size={20} />ממקמים אותם בבית</li>
+              <li><Icon name="pencil" size={20} />מתאימים אישית</li>
+              <li><Icon name="share" size={20} />שולחים קישור</li>
             </ol>
           </>
         )}
@@ -466,7 +469,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
                 <span className="cr-cap" aria-hidden="true">מה ממקמים?</span>
                 {uses.map((u) => (
                   <button type="button" key={`${u.kind}:${u.id}`} data-testid={`piece-${u.id}`} className={`cr-piece${isActive(u) ? ' on' : ''}`} aria-pressed={isActive(u)} aria-label={pieceLabel(u)} onClick={() => togglePiece(u.kind, u.id)}>
-                    <span className={`cr-pin ${pinClass(u.kind)}`}>{pinLabel(u)}</span>
+                    <span className={`cr-pin ${pinClass(u.kind)}`}>{pinMark(u)}</span>
                     <span className="cr-piece-emoji" aria-hidden="true">{u.kind === 'stage' ? STAGE_META[u.id as StageType].emoji : u.kind === 'final' ? 'יעד' : 'פריט'}</span>
                   </button>
                 ))}
@@ -489,14 +492,15 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
                         aria-label={`${h.label} — ${here.length ? here.map(pieceLabel).join(', ') : 'פנוי'}`} onClick={() => tapSpot(viewRoom, h.id)}>
                         <span className="cr-spot-emoji" aria-hidden="true">{h.emoji}</span>
                         <span className="cr-spot-name">{h.label}</span>
-                        {here.map((u) => <span key={`${u.kind}:${u.id}`} className={`cr-pin ${pinClass(u.kind)}`}>{pinLabel(u)}</span>)}
+                        {here.map((u) => <span key={`${u.kind}:${u.id}`} className={`cr-pin ${pinClass(u.kind)}`}>{pinMark(u)}</span>)}
                       </button>
                     );
                   })}
                 </div>
-              </div>) : <p className="cr-maphint">👆 הקישו על חדר כדי לראות את החפצים שבו, או בחרו למעלה מה למקם.</p>}
+              </div>) : <p className="cr-maphint">הקישו על חדר כדי לראות את החפצים שבו, או בחרו למעלה מה למקם.</p>}
             </section>
 
+            <div className="cr-col">
             <section className="card cr-list">
               <div className="cr-sec">
                 <h3 className="section-title">השלבים במסלול</h3>
@@ -515,12 +519,12 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
                       open, testId: `place-${t}`, onClick: () => togglePiece('stage', t),
                       lead: <span className="cr-lead"><StageArt type={t} /><span className="cr-pin cr-pin-stage">{i + 1}</span></span>,
                       title: m.title,
-                      sub: <><span className="cr-where">📍 {where(p.room, p.hotspot)}</span><span className="cr-tags"><span className="cr-tag">{p.mode === 'inroom' ? '🔍 חידה בחדר' : '🎮 מיני־משחק'}</span>{gives ? <span className="cr-tag">🎁 {gives.emoji} {gives.label}</span> : null}{bad ? <span className="cr-tag bad">⚠️ דורש תיקון</span> : null}</span></>,
+                      sub: <><span className="cr-where">{where(p.room, p.hotspot)}</span><span className="cr-tags"><span className="cr-tag">{p.mode === 'inroom' ? 'חידה בחדר' : 'מיני־משחק'}</span>{gives ? <span className="cr-tag">נותן: {gives.emoji} {gives.label}</span> : null}{bad ? <span className="cr-tag bad">דורש תיקון</span> : null}</span></>,
                     })}
                     {open && (<div className="acc-body">
                       <div className="cr-seg" role="group" aria-label="איך פותרים את השלב?">
-                        <button type="button" className={`btn ${p.mode === 'overlay' ? 'btn-teal' : 'btn-ghost'}`} aria-pressed={p.mode === 'overlay'} onClick={() => patchPlacement(t, { mode: 'overlay' })}>🎮 מיני־משחק</button>
-                        <button type="button" className={`btn ${p.mode === 'inroom' ? 'btn-teal' : 'btn-ghost'}`} aria-pressed={p.mode === 'inroom'} onClick={() => patchPlacement(t, { mode: 'inroom' })}>🔍 חידה בחדר</button>
+                        <button type="button" className={`btn ${p.mode === 'overlay' ? 'btn-teal' : 'btn-ghost'}`} aria-pressed={p.mode === 'overlay'} onClick={() => patchPlacement(t, { mode: 'overlay' })}>מיני־משחק</button>
+                        <button type="button" className={`btn ${p.mode === 'inroom' ? 'btn-teal' : 'btn-ghost'}`} aria-pressed={p.mode === 'inroom'} onClick={() => patchPlacement(t, { mode: 'inroom' })}>חידה בחדר</button>
                       </div>
                       <p className="muted cr-seg-note">{p.mode === 'inroom' ? 'פותרים ליד החפץ עצמו: שאלה, מנעול קוד או חיפוש.' : `המשחקון "${m.title}" נפתח כשמגיעים לחפץ.`}</p>
                       <div className="world-row">
@@ -536,9 +540,9 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
                             label="סוג החידה בחדר"
                             value={ir?.kind ?? 'riddle'}
                             options={[
-                              { value: 'riddle', label: '❓ חידת שאלה (בחירה מתוך 4)' },
-                              { value: 'code', label: '🔢 מנעול קוד (הקוד נמצא על פתק בבית)' },
-                              { value: 'search', label: '🔍 חיפוש (מוצאים מה שמסתתר)' },
+                              { value: 'riddle', label: 'חידת שאלה (בחירה מתוך 4)' },
+                              { value: 'code', label: 'מנעול קוד (הקוד נמצא על פתק בבית)' },
+                              { value: 'search', label: 'חיפוש (מוצאים מה שמסתתר)' },
                             ]}
                             onChange={(v) => patchInRoom(t, { kind: v as InRoomPuzzle['kind'] })}
                           />
@@ -556,7 +560,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
                             </>
                           )}
                           <TextField label="טקסט הצלחה" value={ir?.successText ?? ''} onChange={(v) => patchInRoom(t, { successText: v })} />
-                          <button type="button" className="btn btn-plum" data-testid={`preview-${t}`} onClick={() => setPreview(t)}>👁 תצוגה מקדימה של החידה בחדר</button>
+                          <button type="button" className="btn btn-teal" data-testid={`preview-${t}`} onClick={() => setPreview(t)}><Icon name="eye" size={20} /> תצוגה מקדימה של החידה בחדר</button>
                         </div>
                       )}
                     </div>)}
@@ -567,7 +571,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
 
             <section className="card cr-list">
               <div className="cr-sec">
-                <h3 className="section-title">🧺 פריטים נסתרים בבית (לא חובה)</h3>
+                <h3 className="section-title">פריטים נסתרים בבית (לא חובה)</h3>
                 <span className="cr-sec-sum">{world.pickups.length === 0 ? 'אין כרגע' : world.pickups.length === 1 ? 'פריט אחד' : `${world.pickups.length} פריטים`}</span>
               </div>
               <p className="muted">חפץ שאפשר לחפש בו ולמצוא פריט — למשל פתק עם קוד על המקרר. עד 3 פריטים.</p>
@@ -579,9 +583,9 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
                   <div key={pk.id} className={`acc${open ? ' open' : ''}`} data-piece={pk.id}>
                     {accHead({
                       open, onClick: () => togglePiece('pickup', pk.id),
-                      lead: <span className="cr-lead"><span className="cr-lead-emoji" aria-hidden="true">{it?.emoji ?? '🧺'}</span><span className="cr-pin cr-pin-pickup">🧺</span></span>,
+                      lead: <span className="cr-lead"><span className="cr-lead-emoji" aria-hidden="true">{it?.emoji ?? '🎁'}</span><span className="cr-pin cr-pin-pickup"><Icon name="bag" size={14} /></span></span>,
                       title: it?.label ?? `פריט נסתר ${i + 1}`,
-                      sub: <span className="cr-where">📍 {where(pk.room, pk.hotspot)}</span>,
+                      sub: <span className="cr-where">{where(pk.room, pk.hotspot)}</span>,
                     })}
                     {open && (<div className="acc-body">
                       <div className="world-row">
@@ -592,7 +596,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
                       {spotWarning(pk.room, pk.hotspot, 'pickup', pk.id)}
                       <SelectField label="הפריט שמוצאים" value={pk.itemId} options={itemOptions.filter((o) => o.value !== '')} onChange={(v) => setPk({ itemId: v })} />
                       <TextField label="טקסט שמוצג כשמוצאים" value={pk.foundText} onChange={(v) => setPk({ foundText: v })} />
-                      <button type="button" className="btn btn-ghost cr-remove" onClick={() => { setOpenExtra(null); patchWorld({ pickups: world.pickups.filter((_, j) => j !== i) }); }}>✕ הסרת הפריט</button>
+                      <button type="button" className="btn btn-ghost cr-remove" onClick={() => { setOpenExtra(null); patchWorld({ pickups: world.pickups.filter((_, j) => j !== i) }); }}>הסרת הפריט</button>
                     </div>)}
                   </div>
                 );
@@ -609,15 +613,15 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
 
             <section className="card cr-list">
               <div className="cr-sec">
-                <h3 className="section-title">🔐 היעד הסופי</h3>
+                <h3 className="section-title">היעד הסופי</h3>
                 <span className="cr-sec-sum">סוף המשחק</span>
               </div>
               <div className={`acc${openExtra === 'final' ? ' open' : ''}`} data-piece="final">
                 {accHead({
                   open: openExtra === 'final', testId: 'place-final', onClick: () => togglePiece('final', 'final'),
-                  lead: <span className="cr-lead"><span className="cr-lead-emoji" aria-hidden="true">{hotspotDef(world.finalTarget.room, world.finalTarget.hotspot).emoji}</span><span className="cr-pin cr-pin-final">🔐</span></span>,
+                  lead: <span className="cr-lead"><span className="cr-lead-emoji" aria-hidden="true">{hotspotDef(world.finalTarget.room, world.finalTarget.hotspot).emoji}</span><span className="cr-pin cr-pin-final"><Icon name="lock" size={14} /></span></span>,
                   title: world.finalTarget.label || 'היעד הסופי',
-                  sub: <><span className="cr-where">📍 {where(world.finalTarget.room, world.finalTarget.hotspot)}</span><span className="cr-tags">
+                  sub: <><span className="cr-where">{where(world.finalTarget.room, world.finalTarget.hotspot)}</span><span className="cr-tags">
                     {world.finalTarget.requiresItem && world.items[world.finalTarget.requiresItem] ? <span className="cr-tag">נפתח עם {world.items[world.finalTarget.requiresItem].emoji} {world.items[world.finalTarget.requiresItem].label}</span> : null}
                     {world.finalTarget.requiresAllStages ? <span className="cr-tag">אחרי 5 השלבים</span> : null}
                   </span></>,
@@ -638,10 +642,11 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
                 </div>)}
               </div>
               <div className="cr-goal" data-field="goal">
-                <TextAreaField label="🎯 מטרת המשחק (מה השחקנים צריכים להשיג?)" value={world.goal} onChange={(v) => patchWorld({ goal: v })} placeholder="למשל: המתנה נעולה בכספת — מצאו את המפתח ואת הקוד!" />
+                <TextAreaField label="מטרת המשחק (מה השחקנים צריכים להשיג?)" value={world.goal} onChange={(v) => patchWorld({ goal: v })} placeholder="למשל: המתנה נעולה בכספת — מצאו את המפתח ואת הקוד!" />
                 <p className="muted">זה הטקסט שפותח את המשחק. {NAME_VAR} יוחלף בשם החוגגת.</p>
               </div>
             </section>
+            </div>
           </>
         )}
 
@@ -655,7 +660,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
           return (
             <>
               <div className={`cr-assure${nBad ? ' bad' : ''}`} role="note">
-                <span className="cr-assure-icon" aria-hidden="true">{nBad ? '!' : '✓'}</span>
+                <span className="cr-assure-icon" aria-hidden="true">{nBad ? '!' : <Icon name="check" size={22} />}</span>
                 <div>
                   <strong>{nBad ? (nBad === 1 ? 'שלב אחד דורש תיקון קטן' : `${nBad} שלבים דורשים תיקון קטן`) : 'אפשר לשחק כבר עכשיו'}</strong>
                   <p>{nBad ? 'השלבים המסומנים באדום חוסמים משחק ושיתוף. כל השאר מלאים ופתירים.' : 'התוכן לדוגמה כבר מלא ופתיר — אפשר לדלג. לעריכה: פתחו חידה אחת בכל פעם והחליפו רק מה שתרצו.'}</p>
@@ -685,8 +690,8 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
                       title: m.title,
                       sub: <>
                         <span className="cr-tags">
-                          <span className={`cr-status ${state}`}>{state === 'bad' ? '⚠️ דורש תיקון' : state === 'warn' ? '✏️ תוכן דוגמה' : '✓ מוכן'}</span>
-                          <span className="cr-tag">{inroom ? '🔍 חידה בחדר' : '🎮 מיני־משחק'}</span>
+                          <span className={`cr-status ${state}`}>{state === 'bad' ? 'דורש תיקון' : state === 'warn' ? 'תוכן דוגמה' : 'מוכן'}</span>
+                          <span className="cr-tag">{inroom ? 'חידה בחדר' : 'מיני־משחק'}</span>
                         </span>
                         {state !== 'ok' && !open ? <span className="cr-reason">{state === 'bad' ? errs[0].message : 'נשאר תוכן לדוגמה'}{issues.length > 1 ? ` (ועוד ${issues.length - 1})` : ''}</span> : null}
                       </>,
@@ -696,9 +701,9 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
                         {issues.length ? <ul className="acc-issues">{issues.map((is) => <li key={is.path}>{is.message}</li>)}</ul> : null}
                         {inroom ? (
                           <>
-                            <div className="cr-info" data-testid={`inroom-note-${t}`}>🔍 השלב הזה מוגדר כ<strong>חידה בחדר</strong> — השחקנים יראו את החידה שהוגדרה במסך "מיקום בבית", לא את המיני־משחק. <button type="button" className="link-btn" onClick={() => { setOpenStage(t); setOpenExtra(null); setMapRoom(null); setStep(2, `[data-stage="${t}"]`); }}>לעריכת החידה בחדר ←</button></div>
+                            <div className="cr-info" data-testid={`inroom-note-${t}`}>השלב הזה מוגדר כ<strong>חידה בחדר</strong> — השחקנים יראו את החידה שהוגדרה במסך "מיקום בבית", לא את המיני־משחק. <button type="button" className="link-btn" onClick={() => { setOpenStage(t); setOpenExtra(null); setMapRoom(null); setStep(2, `[data-stage="${t}"]`); }}>לעריכת החידה בחדר ←</button></div>
                             {common}
-                            <button type="button" className="btn btn-plum" data-testid={`preview-${t}`} onClick={() => setPreview(t)}>👁 תצוגה מקדימה (החידה בחדר)</button>
+                            <button type="button" className="btn btn-teal" data-testid={`preview-${t}`} onClick={() => setPreview(t)}><Icon name="eye" size={20} /> תצוגה מקדימה (החידה בחדר)</button>
                             <details className="advanced">
                               <summary>מתקדם: תוכן המיני־משחק (לא פעיל כרגע, נשמר למקרה שתחליפו מצב)</summary>
                               <Editor content={content} onChange={(next: StageContent) => patchContent(t, next)} />
@@ -709,7 +714,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
                             <Editor content={content} onChange={(next: StageContent) => patchContent(t, next)} />
                             <hr className="divider" />
                             {common}
-                            <button type="button" className="btn btn-plum" data-testid={`preview-${t}`} onClick={() => setPreview(t)}>👁 תצוגה מקדימה</button>
+                            <button type="button" className="btn btn-teal" data-testid={`preview-${t}`} onClick={() => setPreview(t)}><Icon name="eye" size={20} /> תצוגה מקדימה</button>
                           </>
                         )}
                       </div>
@@ -723,6 +728,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
 
         {step === 4 && (
           <>
+            <div className="cr-col">
             <section className={`cr-finish ${blocked ? 'blocked' : 'ready'}`}>
               <div className="cr-flag" aria-hidden="true" />
               <div className="cr-finish-in">
@@ -735,11 +741,11 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
                 <p className="cr-finish-sub">{blocked ? 'נשאר לתקן את מה שמסומן כאן למטה — כל שורה מקפיצה ישר למקום הנכון.' : 'שחקו עכשיו כדי לבדוק, או שלחו את הקישור לשחקנים.'}</p>
                 <div className="cr-recap" aria-label="המסלול">
                   {selected.map((t, i) => (<span className="cr-recap-item" key={t} title={STAGE_META[t].title}><StageArt type={t} /><span className="cr-pin cr-pin-stage">{i + 1}</span></span>))}
-                  <span className="cr-recap-item cr-recap-final" title={world.finalTarget.label}><span className="cr-recap-lock" aria-hidden="true">🔐</span></span>
+                  <span className="cr-recap-item cr-recap-final" title={world.finalTarget.label}><span className="cr-recap-lock" aria-hidden="true"><Icon name="lock" size={20} /></span></span>
                 </div>
                 <p className="cr-finish-meta">{selected.length} שלבים · {roomsUsed} חדרים · {draft.showAnswers ? 'עם הצגת תשובות' : 'בלי הצגת תשובות'}</p>
                 {readinessBox('לפני משחק או שיתוף צריך לתקן (הטיוטה עצמה נשמרת בכל מקרה):')}
-                <button type="button" className="btn btn-coral btn-big" data-testid="creator-play" disabled={blocked} onClick={() => { const c = ready(); if (c) onPlay(c); }}>▶ שחק עכשיו</button>
+                <button type="button" className="btn btn-coral btn-big" data-testid="creator-play" disabled={blocked} onClick={() => { const c = ready(); if (c) onPlay(c); }}><Icon name="play" size={22} /> שחק עכשיו</button>
               </div>
             </section>
 
@@ -747,19 +753,21 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
               <h3 className="section-title">שולחים לשחקנים</h3>
               {isFile ? (
                 <div className="warn-box" role="alert" data-testid="file-warning">
-                  <strong>⚠️ המשחק נפתח מקובץ במחשב (file://)</strong>
+                  <strong>המשחק נפתח מקובץ במחשב (file://)</strong>
                   <p>קישור שיועתק מכאן מצביע על הדיסק שלכם ולא יעבוד אצל אחרים. כדי לשלוח קישור צריך להעלות את האתר לאחסון (למשל Netlify או GitHub Pages) ולפתוח אותו משם. עד אז: שלחו את <strong>קובץ ה־JSON</strong>.</p>
-                  <button type="button" className="btn btn-green btn-big" data-testid="creator-export-primary" disabled={blocked} onClick={downloadJSON}>⬇ ייצוא JSON (מומלץ)</button>
+                  <button type="button" className="btn btn-teal btn-big" data-testid="creator-export-primary" disabled={blocked} onClick={downloadJSON}>ייצוא JSON (מומלץ)</button>
                 </div>
               ) : <p className="muted">קישור אחד, בלי התקנה ובלי הרשמה: מי שפותח אותו בטלפון מתחיל לשחק.</p>}
-              <button type="button" className={`btn btn-mustard${isFile ? '' : ' btn-big'}`} data-testid="creator-share" disabled={blocked || busy} onClick={() => { void copyLink(); }}>{copied ? 'הועתק! ✓' : busy ? 'מכין קישור…' : '🔗 העתקת קישור לשיתוף'}</button>
-              {hasRecording(draft) ? <p className="share-note" data-testid="audio-note">🎙️ שימו לב: במשחק יש הקלטה קולית. היא נשמרת במכשיר הזה ובייצוא JSON, אבל <strong>לא עוברת בקישור השיתוף</strong>.</p> : null}
+              <button type="button" className={`btn btn-teal${isFile ? '' : ' btn-big'}`} data-testid="creator-share" disabled={blocked || busy} onClick={() => { void copyLink(); }}>{copied ? <><Icon name="check" size={20} /> הועתק!</> : busy ? 'מכינים קישור…' : <><Icon name="share" size={20} /> העתקת קישור לשיתוף</>}</button>
+              {hasRecording(draft) ? <p className="share-note" data-testid="audio-note">שימו לב: במשחק יש הקלטה קולית. היא נשמרת במכשיר הזה ובייצוא JSON, אבל <strong>לא עוברת בקישור השיתוף</strong>.</p> : null}
               {shareNote ? <p className="share-note" data-testid="share-note" role="status" style={{ whiteSpace: 'pre-line' }}>{shareNote}</p> : null}
-              <p className="share-note cr-privacy" data-testid="privacy-note">🔓 חשוב לדעת: קישור השיתוף מכיל את <strong>כל תוכן המשחק, כולל התשובות</strong>. הוא מקודד כדי להתקצר, לא מוצפן — כל מי שמחזיק בקישור יכול לקרוא אותו. אל תכניסו למשחק מידע שלא הייתם שולחים בהודעה רגילה.</p>
+              <p className="share-note cr-privacy" data-testid="privacy-note">חשוב לדעת: קישור השיתוף מכיל את <strong>כל תוכן המשחק, כולל התשובות</strong>. הוא מקודד כדי להתקצר, לא מוצפן — כל מי שמחזיק בקישור יכול לקרוא אותו. אל תכניסו למשחק מידע שלא הייתם שולחים בהודעה רגילה.</p>
             </section>
 
+            </div>
+            <div className="cr-col">
             <section className="card" data-testid="creator-prizes">
-              <h3 className="section-title">🏆 פרסים ותחרות</h3>
+              <h3 className="section-title">פרסים ותחרות</h3>
               <p className="muted">בסוף המשחק נפתחת תיבת פרס לפי מספר הכוכבים. כתבו מה מחכה בכל תיבה, או השאירו ריק ונעניק תואר כבוד.</p>
               {([['bronze', 'תיבת הארד (לכל מי שמסיים)', ['מדבקת EscapeMe', 'סלפי עם {שם}']], ['silver', `תיבת הכסף (${TIER_META.silver.from} כוכבים ומעלה)`, ['ממתק מהבר', 'לבחור שיר לדי־ג׳יי']], ['gold', `תיבת הזהב (${TIER_META.gold.from} כוכבים ומעלה)`, ['ריקוד עם {שם} על הרחבה', 'מנה ראשונה בקינוחים']]] as const).map(([k, label, ideas]) => (
                 <div className="sh-tier" key={k}><Chest tier={k} open={false} />
@@ -768,7 +776,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
                     {draft.show?.[k] ? null : <div className="sh-chips" style={{ margin: '8px 0 0' }}>{ideas.map((t) => <button key={t} type="button" onClick={() => setPrize(k, t)}>+ {t}</button>)}</div>}
                   </div></div>
               ))}
-              <div className="field"><label htmlFor="prize-champion">👑 פרס האלופים (מקום ראשון בטבלה)</label>
+              <div className="field"><label htmlFor="prize-champion">פרס האלופים (מקום ראשון בטבלה)</label>
                 <input id="prize-champion" data-testid="prize-champion" maxLength={PRIZE_MAX} value={draft.show?.champion ?? ''} placeholder={DEFAULT_PRIZES.champion} onChange={(e) => setPrize('champion', e.target.value)} /></div>
               <p className="muted">{NAME_VAR} יוחלף בשם החוגגת. כל עריכה של המשחק פותחת טבלת אלופים חדשה, אז כדאי לסיים לערוך לפני ששולחים קישור.</p>
             </section>
@@ -777,10 +785,10 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
               <h3 className="section-title">שמירה וגיבוי</h3>
               <p className="muted">הטיוטה נשמרת לבד במכשיר הזה. קובץ JSON הוא גיבוי מלא (כולל הקלטה) שאפשר להעביר למכשיר אחר.</p>
               <div className="cr-backup-row">
-                <button type="button" className="btn btn-teal" data-testid="creator-save" disabled={blocked} onClick={() => { const c = ready(); if (!c) return; const r = saveDraft(draft, step); if (r.ok) { onSave(c); setSavedAt(true); setStorageError(null); showToast('נשמר ✓'); } else { setSavedAt(false); setStorageError(SAVE_ERROR_TEXT[r.reason]); showToast('השמירה נכשלה — ראו ההודעה למעלה'); } }}>💾 שמירה</button>
-                <button type="button" className="btn btn-green" data-testid="creator-export" disabled={blocked} onClick={downloadJSON}>⬇ ייצוא JSON</button>
+                <button type="button" className="btn btn-teal" data-testid="creator-save" disabled={blocked} onClick={() => { const c = ready(); if (!c) return; const r = saveDraft(draft, step); if (r.ok) { onSave(c); setSavedAt(true); setStorageError(null); showToast('נשמר ✓'); } else { setSavedAt(false); setStorageError(SAVE_ERROR_TEXT[r.reason]); showToast('השמירה נכשלה — ראו ההודעה למעלה'); } }}>שמירה</button>
+                <button type="button" className="btn btn-teal" data-testid="creator-export" disabled={blocked} onClick={downloadJSON}>ייצוא JSON</button>
               </div>
-              <button type="button" className="btn btn-ghost cr-import-toggle" aria-expanded={importOpen} onClick={() => setImportOpen(!importOpen)}>⬆ ייבוא JSON <Chevron /></button>
+              <button type="button" className="btn btn-ghost cr-import-toggle" aria-expanded={importOpen} onClick={() => setImportOpen(!importOpen)}>ייבוא JSON <Chevron /></button>
               {importOpen && (
                 <div className="cr-import">
                   <label className="btn btn-ghost" style={{ cursor: 'pointer' }}>
@@ -800,7 +808,8 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
                 </div>
               ) : null}
             </section>
-            <button type="button" className="cr-reset" onClick={() => { if (window.confirm('לאפס לתבנית הדוגמה? הטיוטה הנוכחית תוחלף.')) { setDraft(clone(DEMO_CONFIG)); showToast('אופס לדוגמה'); } }}>↩ איפוס לדוגמה</button>
+            <button type="button" className="cr-reset" onClick={() => { if (window.confirm('לאפס לתבנית הדוגמה? הטיוטה הנוכחית תוחלף.')) { setDraft(clone(DEMO_CONFIG)); showToast('אופס לדוגמה'); } }}><Icon name="undo" size={18} /> איפוס לדוגמה</button>
+            </div>
           </>
         )}
       </div>
@@ -816,18 +825,18 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
           </div>
         ) : null}
         <div className="cr-dock-row">
-          <button type="button" className="btn btn-ghost cr-back" aria-label={step === 0 ? '🏠 חזרה הביתה' : '← הקודם'} onClick={() => (step === 0 ? onBack() : setStep(step - 1))}>
-            {step === 0 ? <><span aria-hidden="true">🏠</span> חזרה הביתה</> : <><Arrow dir="back" /> הקודם</>}
+          <button type="button" className="btn btn-ghost cr-back" aria-label={step === 0 ? 'חזרה הביתה' : '← הקודם'} onClick={() => (step === 0 ? onBack() : setStep(step - 1))}>
+            {step === 0 ? <><Icon name="home" size={20} /> חזרה הביתה</> : <><Arrow dir="back" /> הקודם</>}
           </button>
           {step < 4 ? (
-            <button type="button" className="btn btn-teal cr-next" aria-label={step === 3 ? 'דלגו / המשיכו לסיום →' : 'הבא →'} disabled={step === 1 && !canProceedStages} onClick={() => {
+            <button type="button" className="btn btn-coral cr-next" aria-label={step === 3 ? 'דלגו / המשיכו לסיום →' : 'הבא →'} disabled={step === 1 && !canProceedStages} onClick={() => {
               if (step === 0 && nameError) { setNameTried(true); showToast('צריך שם כדי להמשיך'); rootRef.current?.querySelector<HTMLElement>('[data-testid="name-input"]')?.focus(); return; }
               setStep(step + 1);
             }}>
               {step === 3 ? 'המשיכו לסיום' : <>הבא<small> · {STEP_SHORT[step + 1]}</small></>} <Arrow dir="fwd" />
             </button>
           ) : (
-            <button type="button" className="btn btn-ghost cr-home" onClick={onBack}><span aria-hidden="true">🏠</span> לדף הבית</button>
+            <button type="button" className="btn btn-ghost cr-home" onClick={onBack}><Icon name="home" size={20} /> לדף הבית</button>
           )}
         </div>
       </nav>
@@ -841,7 +850,7 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
             <div className="modal-frame pop-in">
               <div className="modal-frame-body">
                 <div className="cr-modal-head">
-                  <strong>👁 תצוגה מקדימה · {STAGE_META[preview].title}</strong>
+                  <strong>תצוגה מקדימה · {STAGE_META[preview].title}</strong>
                   <button type="button" className="icon-btn" aria-label="סגירת התצוגה המקדימה" autoFocus onClick={() => setPreview(null)}>✕</button>
                 </div>
                 {pp.mode === 'inroom' ? (

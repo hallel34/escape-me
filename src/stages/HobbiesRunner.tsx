@@ -2,14 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TouchEvent as ReactTouchEvent } from 'react';
 import type { StagePlayerProps, StageEditorProps, HobbiesRunnerContent } from '../types';
 import { PairsListField } from '../components/ui';
+import { Icon } from '../ui/icons';
+import './stages.css';
 import './hobbies-runner.css';
 
-const AREA_H = 380;
 const DURATION_S = 50; // v9: 30 -> 50 (par 35 -> 55) — kinder on phones and for all ages
-const FALL_MS = 2100;
 const SPAWN_MS = 850;
-const CATCH_Y = AREA_H - 96;
-const TRAVEL = AREA_H + 90;
+/** An item reaches the basket this long after it appears, whatever the height of the track (380px / 2100ms in v9 gave the same). */
+const REACH_MS = 1590;
+const SPAWN_Y = -72;
+/** the whole game (instruction, track, arrows) fits one phone screen; a phone on its side gets a low track */
+const trackHeight = (): number => { const h = typeof window === 'undefined' ? 740 : window.innerHeight; return h < 480 ? 214 : Math.max(280, Math.min(400, h - 420)); };
 
 interface PoolItem { label: string; emoji: string; kind: 'correct' | 'wrong' }
 interface Falling { id: number; label: string; emoji: string; kind: 'correct' | 'wrong'; lane: number; y: number; resolved: boolean }
@@ -40,6 +43,9 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<Hobbies
   poolRef.current = pool;
   const apiRef = useRef(api);
   apiRef.current = api;
+
+  const [areaH] = useState(trackHeight);
+  const catchY = areaH - 96;
 
   const [phase, setPhase] = useState<'ready' | 'playing' | 'done'>('ready');
   const [items, setItems] = useState<Falling[]>([]);
@@ -105,22 +111,22 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<Hobbies
     if (now - g.lastSpawn >= SPAWN_MS && poolRef.current.length > 0) {
       g.lastSpawn = now;
       const src = poolRef.current[Math.floor(Math.random() * poolRef.current.length)];
-      g.items.push({ id: g.nextId++, label: src.label, emoji: src.emoji, kind: src.kind, lane: Math.floor(Math.random() * 3), y: -72, resolved: false });
+      g.items.push({ id: g.nextId++, label: src.label, emoji: src.emoji, kind: src.kind, lane: Math.floor(Math.random() * 3), y: SPAWN_Y, resolved: false });
     }
 
-    const speed = TRAVEL / FALL_MS;
+    const speed = (catchY - SPAWN_Y) / REACH_MS;
     const events: { item: Falling; caughtIt: boolean }[] = [];
     const nextItems: Falling[] = [];
     for (const item of g.items) {
       const moved = { ...item, y: item.y + speed * dt };
-      if (!moved.resolved && moved.y >= CATCH_Y) {
+      if (!moved.resolved && moved.y >= catchY) {
         moved.resolved = true;
         if (moved.lane === g.basket) {
           events.push({ item: moved, caughtIt: true });
           continue; // caught — disappears into the basket
         }
       }
-      if (moved.y <= AREA_H + 16) nextItems.push(moved);
+      if (moved.y <= areaH + 16) nextItems.push(moved);
     }
     g.items = nextItems;
     setItems(nextItems);
@@ -130,23 +136,24 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<Hobbies
         apiRef.current.addPoints(20);
         apiRef.current.feedback('good');
         setCaught((c) => c + 1);
-        setFlash({ id: ev.item.id, text: `+20 ${ev.item.emoji} ${ev.item.label}!`, good: true });
+        setFlash({ id: ev.item.id, text: `\u200E+20\u200E ${ev.item.emoji} ${ev.item.label}!`, good: true });
       } else {
         apiRef.current.addPoints(-15);
         apiRef.current.feedback('bad');
         setShaking(true);
         later(() => setShaking(false), 480);
-        setFlash({ id: ev.item.id, text: `−15 ${ev.item.emoji} ${ev.item.label} — זה לא תחביב שלה!`, good: false });
+        setFlash({ id: ev.item.id, text: `\u200E−15\u200E ${ev.item.emoji} ${ev.item.label} לא ברשימה שלה`, good: false });
       }
       const fid = ev.item.id;
-      later(() => setFlash((f) => (f && f.id === fid ? null : f)), 750);
+      later(() => setFlash((f) => (f && f.id === fid ? null : f)), ev.item.kind === 'correct' ? 750 : 1500);
     }
 
     rafRef.current = requestAnimationFrame(loop);
-  }, [finishOnce, later]);
+  }, [areaH, catchY, finishOnce, later]);
 
   const start = () => {
     const g = gameRef.current;
+    areaRef.current?.scrollIntoView?.({ block: 'nearest' }); // the basket in sight before anything falls
     cancelAnimationFrame(rafRef.current);
     g.items = [];
     g.basket = 1;
@@ -178,73 +185,66 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<Hobbies
   };
 
   return (
-    <div className="card pop-in">
-      <div className="note" style={{ marginBottom: 14 }}>{content.instructions}</div>
+    <div className="st">
+      <div className="note">{content.instructions}</div>
 
-      <div className="hr-topbar">
-        <span className="chip chip-teal">🎯 תחביבים שנתפסו: {caught}</span>
-        <div className="hr-timerbar"><div className="hr-timerfill" style={{ width: `${(timeLeft / DURATION_S) * 100}%` }} /></div>
-        <span className={`hr-clock${timeLeft <= 5 && phase === 'playing' ? ' low' : ''}`}>⏱ {timeLeft}</span>
+      <div className="st-bar">
+        <span>נתפסו <b>{caught}</b></span>
+        <div className="st-track" aria-hidden="true"><i style={{ width: `${(timeLeft / DURATION_S) * 100}%` }} /></div>
+        <span className={`hr-clock${timeLeft <= 5 && phase === 'playing' ? ' low' : ''}`}><Icon name="clock" size={18} /> <b>{timeLeft}</b> שניות</span>
       </div>
 
-      <div
-        ref={areaRef}
-        className={`hr-area${shaking ? ' shake' : ''}`}
-        onTouchStart={onTouchStart}
-        onTouchEnd={onTouchEnd}
-      >
-        <div className="hr-lane-line" style={{ left: '33.333%' }} aria-hidden="true" />
-        <div className="hr-lane-line" style={{ left: '66.666%' }} aria-hidden="true" />
-        <div className="hr-finish" aria-hidden="true" />
+      <div className="hr-play">
+        <div
+          ref={areaRef}
+          className={`hr-area${shaking ? ' shake' : ''}`}
+          style={{ height: areaH }}
+          onTouchStart={onTouchStart}
+          onTouchEnd={onTouchEnd}
+        >
+          <div className="hr-lane-line" style={{ left: '33.333%' }} aria-hidden="true" />
+          <div className="hr-lane-line" style={{ left: '66.666%' }} aria-hidden="true" />
+          <div className="hr-lane-on" style={{ left: `${basketLane * 33.333}%` }} aria-hidden="true" />
 
-        {items.map((item) => (
-          <div
-            key={item.id}
-            className="hr-item"
-            style={{ left: `${item.lane * 33.333}%`, transform: `translateY(${item.y}px)` }}
-          >
-            <span className="hr-item-emoji">{item.emoji}</span>
-            <span className="hr-item-label">{item.label}</span>
-          </div>
-        ))}
+          {items.map((item) => (
+            <div
+              key={item.id}
+              className="hr-item"
+              style={{ left: `${item.lane * 33.333}%`, transform: `translateY(${item.y}px)` }}
+            >
+              <span className="hr-item-emoji">{item.emoji}</span>
+              <span className="hr-item-label">{item.label}</span>
+            </div>
+          ))}
 
-        <div className="hr-basket" style={{ left: `${basketLane * 33.333}%` }} aria-hidden="true">🧺</div>
+          <div className="hr-basket" style={{ left: `${basketLane * 33.333}%` }} aria-hidden="true">🧺</div>
 
-        {flash ? (
-          <div className="hr-flash-wrap" key={flash.id}>
-            <span className={`hr-flash ${flash.good ? 'good' : 'bad'} pop-in`}>{flash.text}</span>
-          </div>
-        ) : null}
+          {flash ? (
+            <div className="hr-flash-wrap" key={flash.id} role="status">
+              <span className={`hr-flash ${flash.good ? 'good' : 'bad'} pop-in`}>{flash.text}</span>
+            </div>
+          ) : null}
 
-        {phase === 'ready' ? (
-          <div className="hr-overlay">
-            <div className="hr-overlay-emoji floaty">🏃‍♀️</div>
-            <p className="hr-overlay-title">רצים עם {celebrantName}!</p>
-            <p className="hr-overlay-text">הזיזו את הסל עם החצים ◀ ▶ או בהחלקה, ותפסו רק את התחביבים האמיתיים שלה. תחביב נכון = ‎+20‎, טעות = ‎−15‎.</p>
-            <button type="button" className="btn btn-coral btn-big" style={{ maxWidth: 300 }} onClick={start}>🏃 התחל — {DURATION_S} שניות!</button>
-          </div>
-        ) : null}
+          {phase === 'ready' ? (
+            <div className="hr-overlay">
+              <h3>רצים עם {celebrantName}!</h3>
+              <p>הזיזו את הסל עם החצים או בהחלקה.<br />תחביב שלה <bdi dir="ltr">+20</bdi>, טעות <bdi dir="ltr">-15</bdi></p>
+              <button type="button" className="btn btn-coral btn-big" onClick={start}>התחל — {DURATION_S} שניות</button>
+            </div>
+          ) : null}
 
-        {phase === 'done' ? (
-          <div className="hr-overlay">
-            <div className="hr-overlay-emoji">🏁</div>
-            <p className="hr-overlay-title">נגמר הזמן!</p>
-            <p className="hr-overlay-text">תפסתם {caught} תחביבים נכונים של {celebrantName} 🎉</p>
-          </div>
-        ) : null}
+          {phase === 'done' ? (
+            <div className="hr-overlay pop-in">
+              <h3>נגמר הזמן!</h3>
+              <p>{caught === 1 ? 'תפסתם תחביב אחד' : `תפסתם ${caught} תחביבים`} של {celebrantName}.</p>
+            </div>
+          ) : null}
+        </div>
+        <button type="button" className="btn btn-teal hr-arrow hr-left" aria-label="שמאלה" onClick={() => move(-1)}><Icon name="next" size={30} /></button>
+        <button type="button" className="btn btn-teal hr-arrow hr-right" aria-label="ימינה" onClick={() => move(1)}><Icon name="back" size={30} /></button>
       </div>
 
-      <div className="hr-controls">
-        <button type="button" className="btn btn-teal hr-arrow" aria-label="שמאלה" onClick={() => move(-1)}>◀</button>
-        <button type="button" className="btn btn-teal hr-arrow" aria-label="ימינה" onClick={() => move(1)}>▶</button>
-      </div>
-
-      <div className="hr-score-strip">
-        {content.correct.map((c) => (
-          <span key={c.label} className="chip chip-green">{c.emoji} {c.label}</span>
-        ))}
-        <span className="chip chip-coral">כל השאר — לא שלה! ✋</span>
-      </div>
+      <p className="hr-list"><b>תופסים רק:</b>{content.correct.map((c) => <span key={c.label}>{c.emoji} {c.label}</span>)}</p>
     </div>
   );
 }

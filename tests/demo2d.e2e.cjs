@@ -61,6 +61,7 @@ const ORANGE = path.join(__dirname, 'independent', 'orange-fixture.png');
     check('demo config: five stages, the mixed set this test knows how to play',
       order.join(',') === 'life-order,photo-puzzle,family-tree,flashlight-objects,values-card', order.join(','));
     await p.getByText('▶ לשחק').first().click();
+    await p.locator('.screen-title').waitFor(); // the game screen is loaded on demand
     check('intro shows the demo celebrant', (await body()).includes(`המשחק של ${demo.celebrantName.replace(/\s*\(דוגמה\)\s*$/, '').trim()}`));
     await p.getByText('קדימה, בואו נתחיל').click();
     await p.getByText('התחל משחק').click();
@@ -166,7 +167,7 @@ const ORANGE = path.join(__dirname, 'independent', 'orange-fixture.png');
     /* ============ stage 3: photo-puzzle (desk) ============ */
     await stage('photo-puzzle', async () => {
       await spot('photo-puzzle').click();
-      await p.getByText('📸 משימת צבע').waitFor();
+      await p.getByText('משימת צבע').waitFor();
       // colour task: the demo does need a photo at play time (or the "skip" link). A player uploads from the gallery.
       await p.locator('[data-testid=photo-gallery-input]').setInputFiles(ORANGE);
       await p.locator('.photo-grid').waitFor();
@@ -266,8 +267,8 @@ const ORANGE = path.join(__dirname, 'independent', 'orange-fixture.png');
       const rows = await p.locator('.breakdown-row').count();
       check('final screen lists five stage results', rows === 5, `${rows} rows`);
       check('final screen recaps five answers', (await p.locator('.recap-list li').count()) === 5);
-      const total = Number((await p.locator('.card .big-score').innerText()).trim());
-      const parts = (await p.locator('.breakdown-row').allInnerTexts()).map((t) => Number((/⭐\s*(\d+)/.exec(t) || [0, NaN])[1]));
+      const total = Number((await p.locator('.panel .big-score').innerText()).trim());
+      const parts = (await p.locator('.breakdown-row > span:nth-child(4)').allInnerTexts()).map((t) => Number(t.trim() || NaN));
       check('final score equals the sum of the five stage scores', parts.length === 5 && parts.every((n) => n > 0) && parts.reduce((a, b) => a + b, 0) === total, `${parts.join('+')} = ${total}`);
     } else {
       check('the safe opens after all five stages', false, `NOT COMPLETED — only ${await doneCount()} stages were finished`);

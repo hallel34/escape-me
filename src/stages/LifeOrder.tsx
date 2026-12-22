@@ -1,7 +1,10 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import type { StagePlayerProps, StageEditorProps, LifeOrderContent } from '../types';
 import { PairsListField } from '../components/ui';
+import { Icon } from '../ui/icons';
 import { isWebGLAvailable } from '../lib/webgl';
+import { Msg } from './Msg';
+import './stages.css';
 import './life-order.css';
 
 const LazyLifeOrderRace = lazy(() => import('../three/LifeOrderRace'));
@@ -27,6 +30,7 @@ function LifeOrder2D({ content, celebrantName, api }: StagePlayerProps<LifeOrder
   const [shakingOrig, setShakingOrig] = useState<number | null>(null);
   const [carDisplayIdx, setCarDisplayIdx] = useState<number | null>(null);
   const [completed, setCompleted] = useState(false);
+  const [msg, setMsg] = useState<{ kind: 'good' | 'bad'; text: string; n: number } | null>(null);
   const finishedRef = useRef(false);
   const timersRef = useRef<number[]>([]);
 
@@ -51,6 +55,7 @@ function LifeOrder2D({ content, celebrantName, api }: StagePlayerProps<LifeOrder
       setDoneCount(nextCount);
       api.addPoints(30); // same reward as a gate in the 3D race: both land in one league
       api.feedback('good');
+      setMsg({ kind: 'good', n: nextCount, text: 'נכון! ומה קרה אחרי זה?' });
       if (nextCount >= total) {
         setCompleted(true);
         later(() => {
@@ -60,63 +65,57 @@ function LifeOrder2D({ content, celebrantName, api }: StagePlayerProps<LifeOrder
     } else {
       api.addPoints(-20);
       api.feedback('bad');
+      // every open station is later than the one we wait for, so this is always true and never names the answer
+      setMsg((m) => ({ kind: 'bad', n: (m?.n ?? 0) + 100, text: `זה קרה מאוחר יותר. ${doneCount === 0 ? 'חפשו את הדבר הכי מוקדם ברשימה.' : 'מה קרה מיד אחרי התחנה האחרונה שסידרתם?'}` }));
       setShakingOrig(origIdx);
       later(() => setShakingOrig((cur) => (cur === origIdx ? null : cur)), 500);
     }
   };
 
-  const carTop = carDisplayIdx === null || total === 0
-    ? '18px'
-    : `calc(${((carDisplayIdx + 0.5) / total) * 100}% )`;
-
   return (
-    <div className="life-wrap">
+    <div className="st life-wrap">
       <div className="note">{content.instructions}</div>
-
-      <div className="card" style={{ padding: 14 }}>
-        <div className="life-progress">
-          <span className="chip chip-teal">🗺️ המסלול של {celebrantName}</span>
-          <span style={{ fontWeight: 800, fontSize: 14 }}>תחנה {Math.min(doneCount + (completed ? 0 : 1), total)} מתוך {total}</span>
-        </div>
-        <div style={{ height: 8 }} />
-        <div className="life-progress" aria-hidden="true">
-          <div className="life-progress-track"><div className="life-progress-fill" style={{ width: `${total ? (doneCount / total) * 100 : 0}%` }} /></div>
-          <span style={{ fontSize: 13, fontWeight: 800 }}>{doneCount}/{total} ✓</span>
-        </div>
-        <p className="muted" style={{ margin: '10px 0 0' }}>הקישו על התחנות לפי הסדר שבו קרו בחיים — מהמוקדם למאוחר 🚗</p>
-      </div>
-
       {completed ? (
-        <div className="card life-success pop-in">
-          <div className="life-success-emoji">🏁🎉</div>
-          <h3 className="section-title" style={{ marginBottom: 4 }}>כל הכבוד! סידרתם את כל המסלול!</h3>
-          <p className="muted">המכונית הגיעה ליעד — בת המצווה! 🚗💨</p>
+        <div className="st-win life-success pop-in">
+          <Icon name="check" />
+          <h3>כל המסלול מסודר!</h3>
+          <p>המכונית עברה בכל {total} התחנות לפי הסדר.</p>
         </div>
       ) : (
-        <div className="life-path" role="group" aria-label="תחנות החיים">
-          <div className="life-car" style={{ top: carTop }} aria-hidden="true">🚗</div>
-          {displayOrder.map((origIdx, displayIdx) => {
-            const st = content.stations[origIdx];
-            const isDone = doneSet.has(origIdx);
-            const isShaking = shakingOrig === origIdx;
-            return (
-              <div key={origIdx} className={`life-row ${displayIdx % 2 === 0 ? 'side-a' : 'side-b'}`}>
+        <>
+          <div className="st-bar" aria-hidden="true">
+            <span>תחנות במקום</span>
+            <div className="st-track"><i style={{ width: `${total ? (doneCount / total) * 100 : 0}%` }} /></div>
+            <b dir="ltr">{doneCount}/{total}</b>
+          </div>
+          <div className="life-path" role="group" aria-label={`תחנות החיים של ${celebrantName}`}>
+            <div className="life-road" aria-hidden="true">
+              <svg className="life-car" viewBox="0 0 24 40" style={{ top: `${carDisplayIdx === null ? 0 : ((carDisplayIdx + 0.5) / total) * 100}%` }}>
+                <rect x="1" y="7" width="4" height="8" rx="1.500" fill="#0C090E" /><rect x="19" y="7" width="4" height="8" rx="1.500" fill="#0C090E" /><rect x="1" y="26" width="4" height="8" rx="1.500" fill="#0C090E" /><rect x="19" y="26" width="4" height="8" rx="1.500" fill="#0C090E" />
+                <rect x="3" y="1" width="18" height="38" rx="7" fill="#E0AE57" /><path d="M6 13q6-4 12 0l-1.500 5h-9z" fill="#2A2031" /><path d="M7.500 28h9l1 4q-5.500 2.500-11 0z" fill="#2A2031" /><path d="M6.500 3.500h3M14.500 3.500h3" stroke="#FFF3D0" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+            </div>
+            {displayOrder.map((origIdx, displayIdx) => {
+              const st = content.stations[origIdx];
+              const isDone = doneSet.has(origIdx);
+              return (
                 <button
+                  key={origIdx}
                   type="button"
-                  className={`life-station ${isDone ? 'is-done' : ''} ${isShaking ? 'shake' : ''}`}
+                  className={`life-station${isDone ? ' is-done' : ''}${shakingOrig === origIdx ? ' shake' : ''}`}
                   onClick={() => handleTap(origIdx, displayIdx)}
                 >
-                  <span className="life-station-emoji">{st.emoji}</span>
-                  <span style={{ flex: 1 }}>
-                    <span className="life-station-label">{st.label}</span>
-                    <span className="life-station-num" style={{ display: 'block' }}>{isDone ? `תחנה מספר ${origIdx + 1} בסיפור ✓` : 'מה המקום שלה בסיפור?'}</span>
-                  </span>
-                  {isDone ? <span className="life-check">✓</span> : <span style={{ fontSize: 20, opacity: 0.5 }}>👆</span>}
+                  <span className="life-station-emoji" aria-hidden="true">{st.emoji}</span>
+                  <span className="life-station-label">{st.label}</span>
+                  {isDone ? <span className="life-check pop-in" aria-label={`תחנה מספר ${origIdx + 1}`}>{origIdx + 1}</span> : null}
                 </button>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+          <div className="st-slot life-say">
+            {msg ? <Msg kind={msg.kind} n={msg.n}>{msg.text}</Msg> : <p className="muted">הקישו על מה שקרה ראשון, ואז על מה שבא אחריו.</p>}
+          </div>
+        </>
       )}
     </div>
   );
@@ -136,7 +135,7 @@ export function Player(props: StagePlayerProps<LifeOrderContent>) {
   const choose = (v: boolean) => { writeSimple(v); props.api.restart?.(); setSimple(v); };
   if (webgl && !simple) {
     return (
-      <Suspense fallback={<div className="card pop-in" style={{ textAlign: 'center', fontWeight: 800 }}>טוען את המירוץ… 🏁</div>}>
+      <Suspense fallback={<div className="panel pop-in" style={{ textAlign: 'center', fontWeight: 700 }}>טוען את המירוץ…</div>}>
         <LazyLifeOrderRace {...props} onSimpleMode={() => choose(true)} />
       </Suspense>
     );
@@ -145,7 +144,7 @@ export function Player(props: StagePlayerProps<LifeOrderContent>) {
     <>
       <LifeOrder2D {...props} />
       {webgl && (
-        <button type="button" className="btn btn-teal life-back-race" data-testid="race-back" onClick={() => choose(false)}>🏎️ חזרה למירוץ התלת־ממדי</button>
+        <button type="button" className="btn btn-ghost life-back-race" data-testid="race-back" onClick={() => choose(false)}>חזרה למירוץ התלת־ממדי</button>
       )}
     </>
   );
@@ -159,7 +158,7 @@ export function Editor({ content, onChange }: StageEditorProps<LifeOrderContent>
         values={content.stations}
         onChange={(stations) => onChange({ ...content, stations })}
       />
-      <p className="field-hint" style={{ fontSize: 13, color: 'var(--ink-soft)' }}>💡 הסדר ברשימה הוא הסדר הכרונולוגי הנכון בחייה — התחנה הראשונה ברשימה היא המוקדמת ביותר. במשחק התחנות יוצגו מעורבבות.</p>
+      <p className="field-hint" style={{ fontSize: 13, color: 'var(--ink-soft)' }}>הסדר ברשימה הוא הסדר הכרונולוגי הנכון בחייה — התחנה הראשונה ברשימה היא המוקדמת ביותר. במשחק התחנות יוצגו מעורבבות.</p>
     </div>
   );
 }

@@ -127,3 +127,12 @@ body { background: radial-gradient(120% 70% at 50% -10%, #2A1D24 0%, #15101A 46%
 @media (min-width: 1000px) {
   .intro { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px 40px; align-items: start; } .intro-top { grid-column: 1 / -1; } .intro .screen-title { text-align: right; } .intro-how { margin-top: 8px; }
 }
+/* phones: hint, stage score, coins and settings share one row, so the puzzle starts a row higher */
+@media (max-width: 599px) { .frame-side { gap: 6px; } .frame-tools .hint-btn { padding-inline: 11px; font-size: 14.5px; min-height: 44px; } .frame-status .sh-pill { padding-inline: 9px; font-size: 14px; } .frame-tools .ui-icon { width: 44px; height: 44px; } }
+/* 3D house controls in the same language as the rest */
+.house3d .house3d-exit, .house3d .house3d-goal, .house3d .house3d-room, .house3d .house3d-chip:not(.done, .final-ready), .house3d .house3d-prompt { background: rgba(18, 13, 22, .82); border: 1px solid var(--line-2); color: var(--cream); }
+.house3d .house3d-exit { display: grid; place-items: center; width: 46px; height: 46px; padding: 0; flex: none; }
+.house3d .house3d-goal { display: flex; align-items: center; gap: 6px; } .house3d .house3d-goal svg { flex: none; color: var(--brass); } .house3d .house3d-goal span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.house3d .house3d-chip { display: inline-flex; align-items: center; gap: 3px; }
+.house3d .house3d-interact { background: linear-gradient(#F3CD85, #D59A3A); color: #2A1905; border: 0; min-height: 56px; min-width: 116px; border-radius: 16px; font-size: 19px; font-weight: 800; box-shadow: 0 10px 26px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.5); }
+.house3d .house3d-inv-title { color: var(--cream); display: inline-flex; filter: drop-shadow(0 1px 3px #000); } .house3d .house3d-inv-empty { font-size: 13.5px; color: #fff; } .house3d .house3d-inv-chip { display: inline-flex; align-items: center; gap: 5px; }

@@ -529,7 +529,7 @@ export default function FlashlightRoom3D({ content, celebrantName, api }: StageP
       <div className="fl-msg-live" role="status" data-testid="fl-feedback">{flMsg ?? ''}</div>
 
       <div className="fl-basket">
-        <span>🧺 בסל: {foundObjects.length} מתוך {correctTotal}</span>
+        <span>בסל: {foundObjects.length} מתוך {correctTotal}</span>
         {foundObjects.map((o) => (
           <span key={o.label} className="chip chip-green pop-in">{o.emoji} {o.label}</span>
         ))}
@@ -538,7 +538,7 @@ export default function FlashlightRoom3D({ content, celebrantName, api }: StageP
 
       <div className="fl-toolbar">
         <button type="button" className={`btn ${torchOn ? 'btn-coral' : 'btn-mustard'}`} disabled={torchBusy} onClick={() => { void toggleTorch(); }}>
-          {torchOn ? 'כבה פנס אמיתי' : '🔦 פנס אמיתי'}
+          {torchOn ? 'כבה פנס אמיתי' : 'פנס אמיתי'}
         </button>
         <span className="muted" style={{ alignSelf: 'center' }}>גררו אצבע או עכבר כדי לכוון את האלומה — אפשר להקיש על חפץ רק כשהוא מואר 🔦</span>
       </div>

@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StagePlayerProps, StageEditorProps, FamilyTreeContent } from '../types';
 import { StringListField, TextField } from '../components/ui';
+import { Icon } from '../ui/icons';
+import './stages.css';
 import './family-tree.css';
 
 type Slot = FamilyTreeContent['slots'][number];
 
 const GEN_LABELS: Record<number, string> = {
-  0: '👴👵 דור הסבים והסבתות',
-  1: '👨‍👩‍👧 דור ההורים',
-  2: '🧒 דור הילדים',
+  0: 'דור הסבים והסבתות',
+  1: 'דור ההורים',
+  2: 'דור הילדים',
 };
 
 function shuffle<T>(arr: T[]): T[] {
@@ -48,6 +50,7 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<FamilyT
   const finishedRef = useRef(false);
   const finishTimerRef = useRef<number | null>(null);
   const shakeTimerRef = useRef<number | null>(null);
+  const errTimerRef = useRef<number | null>(null);
 
   const [chips] = useState<Chip[]>(() => shuffle(buildChips(content)));
   /** slot INDEX -> key of the chip placed there (indexes, not ids: ids may repeat in hand-edited files). */
@@ -61,6 +64,7 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<FamilyT
   useEffect(() => () => {
     if (finishTimerRef.current !== null) window.clearTimeout(finishTimerRef.current);
     if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
+    if (errTimerRef.current !== null) window.clearTimeout(errTimerRef.current);
   }, []);
 
   // V10-03: a slot without a name can never be filled, so it is never REQUIRED. Readiness blocks
@@ -81,18 +85,21 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<FamilyT
     setShakeIdx(idx);
     setErrMsg(msg);
     if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
-    shakeTimerRef.current = window.setTimeout(() => { setShakeIdx(null); setErrMsg(null); }, 1300);
+    shakeTimerRef.current = window.setTimeout(() => setShakeIdx(null), 1300);
+    if (errTimerRef.current !== null) window.clearTimeout(errTimerRef.current);
+    errTimerRef.current = window.setTimeout(() => setErrMsg(null), 5000); // long enough to read the advice
   };
 
   const onSlotTap = (idx: number) => {
     const want = norm(content.slots[idx].name);
     if (done || want === '') return;
     // an occupied slot: visible refusal, no penalty — the held name stays selected
-    if (placed[idx] !== undefined) { if (selected) { shake(idx, 'המקום הזה כבר תפוס'); api.feedback('bad'); } return; }
-    if (!selected) { shake(idx, 'קודם בחרו שם מהרשימה'); return; }
+    if (placed[idx] !== undefined) { if (selected) { shake(idx, 'המקום הזה כבר תפוס. חפשו מקום ריק.'); api.feedback('bad'); } return; }
+    if (!selected) { shake(idx, 'קודם בחרו שם מהרשימה, ואז הקישו על מקומו.'); return; }
     if (selected.name === want) {
       const next = { ...placed, [idx]: selected.key };
       setPlaced(next);
+      setErrMsg(null);
       setSelectedKey(null);
       api.addPoints(10);
       api.feedback('good');
@@ -103,20 +110,17 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<FamilyT
     } else {
       api.addPoints(-15);
       api.feedback('bad');
-      shake(idx, 'לא נכון, נסו שוב'); // the chip stays selected
+      // guide, never name the right place: same generation is a warm hint, otherwise point at the role (and at the decoys)
+      const sameGen = content.slots.some((s, i) => placed[i] === undefined && s.gen === content.slots[idx].gen && norm(s.name) === selected.name);
+      shake(idx, sameGen ? 'לא נכון, אבל הדור מתאים. נסו מקום אחר באותה שורה.' : 'לא נכון. קראו את התפקיד שכתוב במקום, וזכרו שיש שמות שלא שייכים לעץ.'); // the chip stays selected
     }
   };
 
   return (
-    <div className="card pop-in">
-      <div className="note" style={{ marginBottom: 14 }}>{content.instructions}</div>
+    <div className="st">
+      <div className="note">{content.instructions}</div>
 
-      <div className="ft-head">
-        <div className="ft-head-emoji">🌳</div>
-        <h2 className="ft-head-title">עץ המשפחה של {celebrantName}</h2>
-      </div>
-
-      <div className="ft-tree">
+      <div className="ft-tree" role="group" aria-label={`עץ המשפחה של ${celebrantName}`}>
         {gens.map((g, gi) => (
           <div key={g}>
             {gi > 0 ? <div className="ft-connector" aria-hidden="true" /> : null}
@@ -143,9 +147,9 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<FamilyT
                     className={`ft-slot${isPlaced ? ' locked pop-in' : ' empty'}${!isPlaced && selected ? ' armed' : ''}${shakeIdx === idx ? ' shake wrong' : ''}`}
                     onClick={() => onSlotTap(idx)}
                   >
-                    {isPlaced ? <span className="ft-check">✓</span> : null}
+                    {isPlaced ? <span className="ft-check"><Icon name="check" size={14} /></span> : null}
                     <span className="ft-role">{slot.role}</span>
-                    {isPlaced ? <span className="ft-name">{name}</span> : <span className="ft-who">מי כאן? 🤔</span>}
+                    {isPlaced ? <span className="ft-name">{name}</span> : <span className="ft-who">מי כאן?</span>}
                   </button>
                 );
               })}
@@ -155,18 +159,17 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<FamilyT
       </div>
 
       {done ? (
-        <div className="ft-success pop-in" data-testid="ft-success">🎉 העץ הושלם! כל המשפחה במקום!</div>
+        <div className="st-win ft-success pop-in" data-testid="ft-success"><Icon name="check" /><h3>העץ הושלם, כל המשפחה במקום!</h3></div>
       ) : playable.length === 0 ? (
-        <div className="ft-stuck" data-testid="ft-nothing-to-place">
+        <div className="panel ft-stuck" data-testid="ft-nothing-to-place">
           <p>אין בעץ הזה בני משפחה עם שם, אז אין מה לשבץ.</p>
-          <button type="button" className="btn btn-green" onClick={finishOnce}>המשך ←</button>
+          <button type="button" className="btn btn-coral" onClick={finishOnce}>המשך</button>
         </div>
       ) : (
-        <>
+        <div className="ft-tray">
           <p className="ft-prompt">
-            {selected ? <>נבחר: <span className="gold-text" style={{ fontSize: 18 }}>{selected.name}</span> — הקישו על המקום המתאים בעץ 👆</> : 'בחרו שם מהרשימה ואז הקישו על מקומו בעץ:'}
+            {selected ? <><b>{selected.name}</b>: הקישו על המקום המתאים בעץ</> : 'בחרו שם, ואז הקישו על מקומו בעץ'}
           </p>
-          <p className="ft-error" role="alert" data-testid="ft-error">{errMsg ?? ''}</p>
           <div className="ft-chips">
             {remainingChips.map((chip) => (
               <button
@@ -175,16 +178,15 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<FamilyT
                 data-chip={chip.key}
                 aria-pressed={selected?.key === chip.key}
                 className={`ft-chip${selected?.key === chip.key ? ' sel' : ''}`}
-                onClick={() => setSelectedKey(selected?.key === chip.key ? null : chip.key)}
+                onClick={() => { setSelectedKey(selected?.key === chip.key ? null : chip.key); setErrMsg(null); }}
               >
                 {chip.name}
               </button>
             ))}
           </div>
-          <p className="muted" style={{ textAlign: 'center', marginTop: 10, marginBottom: 0 }}>
-            הושלמו {Object.keys(placed).length} מתוך {playable.length} מקומות · ⚠️ יש גם שמות מסיחים שלא שייכים לעץ!
-          </p>
-        </>
+          <p className={`ft-error${errMsg ? ' on' : ''}`} role="alert" data-testid="ft-error">{errMsg ?? ''}</p>
+          {errMsg ? null : <p className="muted ft-count">הושלמו {Object.keys(placed).length} מתוך {playable.length} מקומות · לא כל השמות שייכים לעץ</p>}
+        </div>
       )}
     </div>
   );
@@ -210,7 +212,7 @@ export function Editor({ content, onChange }: StageEditorProps<FamilyTreeContent
 
   return (
     <div>
-      <p className="section-title" style={{ fontSize: 16 }}>🌳 מקומות בעץ המשפחה</p>
+      <p className="field-legend">מקומות בעץ המשפחה</p>
       {content.slots.map((slot, i) => (
         <div className="ft-editor-slot" key={i}>
           <div className="ft-editor-slot-head">
@@ -234,7 +236,7 @@ export function Editor({ content, onChange }: StageEditorProps<FamilyTreeContent
           </div>
         </div>
       ))}
-      <button type="button" className="btn btn-green" onClick={addSlot}>+ הוסף מקום בעץ</button>
+      <button type="button" className="btn btn-teal" onClick={addSlot}>+ הוסף מקום בעץ</button>
       <div style={{ height: 12 }} />
       <StringListField label="שמות מסיחים (לא שייכים למשפחה)" values={content.decoys} onChange={(v) => onChange({ ...content, decoys: v })} placeholder="שם מסיח…" />
       {clashingDecoys.length > 0 ? (

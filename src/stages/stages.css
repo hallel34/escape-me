@@ -1,0 +1,36 @@
+/* Shared layer of the 11 puzzles (v13). A puzzle sits straight on the dark page: its instruction (.note) is the
+   objective, and paper / wood / cork are used only for things that are objects in the story. */
+.st { display: flex; flex-direction: column; gap: 10px; color: var(--cream); min-width: 0; }
+.st .note { box-shadow: 0 4px 12px rgba(0,0,0,.25); padding: 10px 14px; text-wrap: pretty; }
+.st p { margin: 0; }
+.st .muted { color: var(--cream-2); font-size: 14.5px; line-height: 1.45; }
+.st h3 { margin: 0; font-family: var(--font-display); font-size: 21px; line-height: 1.3; font-weight: 700; }
+
+/* status row: what is done, what is left */
+.st-bar { display: flex; align-items: center; gap: 12px; min-height: 26px; font-size: 15px; font-weight: 600; color: var(--cream-2); }
+.st-bar b { color: var(--cream); font-variant-numeric: tabular-nums; }
+.st-bar > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.st-bar svg { color: var(--brass); flex: none; }
+.st-track { flex: 1; height: 6px; border-radius: 6px; overflow: hidden; background: rgba(236,205,150,.18); }
+.st-track > i { display: block; height: 100%; border-radius: 6px; background: var(--brass); transition: width .4s var(--ease); }
+
+/* answers: solid tints, readable on the dark page and on paper alike */
+.st-msg { display: flex; gap: 9px; align-items: flex-start; padding: 10px 13px; border-radius: 12px; font-size: 15.5px; font-weight: 600; line-height: 1.45; text-align: start; }
+.st-msg svg { flex: none; margin-top: 2px; }
+.st-msg.bad { background: #FBE2D8; color: #74230F; }
+.st-msg.good { background: #DFF1E1; color: #184A2B; }
+.st-msg.info { background: #33283C; color: var(--cream); border: 1px solid var(--line-2); }
+.st-slot { min-height: 45px; display: grid; align-items: center; }
+.st-slot > .muted { padding-inline: 2px; }
+
+.st .btn:disabled { opacity: 1; background: rgba(44,35,52,.6); border: 1px dashed var(--line-2); box-shadow: none; color: var(--cream-2); }
+.st .btn-big { width: 100%; }
+.st-win { display: grid; justify-items: center; gap: 8px; padding: 26px 18px; text-align: center; border-radius: var(--r-l); border: 1px solid var(--brass); background: radial-gradient(90% 90% at 50% 0, rgba(224,174,87,.26), transparent 70%), var(--night-2); }
+.st-win > svg:first-child, .st-win-mark { width: 54px; height: 54px; padding: 12px; border-radius: 50%; background: linear-gradient(180deg, var(--brass-hi), var(--brass)); color: #2A1905; }
+.st-win h3 { font-size: 24px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .st .pop-in, .st .floaty, .st .wiggle, .st .shake, .st.shake { animation: none; }
+  .st-track > i { transition: none; }
+}
+@media (max-height: 480px) and (orientation: landscape) { .st { gap: 8px; } .st .note { padding: 7px 12px; } }

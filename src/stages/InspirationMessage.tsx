@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { StagePlayerProps, StageEditorProps, InspirationContent } from '../types';
 import { TextField, TextAreaField } from '../components/ui';
+import { Icon } from '../ui/icons';
+import { Msg } from './Msg';
+import './stages.css';
 import './inspiration-message.css';
 
 const WAVE_HEIGHTS = [14, 24, 34, 20, 38, 26, 16, 32, 40, 22, 30, 18, 36, 24, 14, 28, 38, 20, 32, 16, 26, 36, 22, 30, 18, 34, 24, 14];
@@ -10,7 +13,7 @@ const MAX_DATA_URL = 1_600_000;
 
 function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '🎙';
+  if (parts.length === 0) return '♪';
   return parts.slice(0, 2).map((p) => p[0]).join('');
 }
 
@@ -85,82 +88,42 @@ export function Player({ content, api }: StagePlayerProps<InspirationContent>) {
   const hasAudio = typeof content.audioDataUrl === 'string' && content.audioDataUrl.length > 0;
 
   return (
-    <div className="im-wrap">
-      <div className="note">💌 {content.instructions}</div>
+    <div className="st">
+      <div className="note">{content.instructions}</div>
 
-      <div className="im-voice-card pop-in">
+      <div className="im-voice-card">
         <div className="im-voice-head">
-          <div className="im-avatar">{initialsOf(content.speakerName)}</div>
+          <div className="im-avatar" aria-hidden="true">{initialsOf(content.speakerName)}</div>
           <div>
             <div className="im-speaker-name">{content.speakerName}</div>
-            <div className="im-speaker-sub">הודעה קולית במיוחד בשבילך 🎧</div>
+            <div className="im-speaker-sub">{speaking ? 'מקריאים לכם את הסיפור…' : hasAudio ? 'הודעה מוקלטת' : 'הודעה קולית במיוחד בשבילכם'}</div>
           </div>
-          <span className="chip chip-mustard" style={{ marginInlineStart: 'auto' }}>{listened ? 'נשמע ✓' : 'חדש ✨'}</span>
+          {listened && !speaking ? <span className="im-heard"><Icon name="check" size={16} /> נשמע</span> : null}
         </div>
 
         <div className={`im-wave${speaking ? ' playing' : ''}`} aria-hidden="true">
-          {WAVE_HEIGHTS.map((h, i) => (
-            <div
-              key={i}
-              className="im-wave-bar"
-              style={{ height: listened || speaking ? h : Math.max(8, h - 10), animationDelay: `${(i % 7) * 0.09}s`, opacity: listened ? 1 : 0.75 }}
-            />
-          ))}
+          {WAVE_HEIGHTS.map((h, i) => <i key={i} style={{ height: h * 0.8, animationDelay: `${(i % 7) * 0.09}s` }} />)}
         </div>
 
-        {hasAudio ? (
-          <>
-            <div className="im-caption">🎙 הודעה מוקלטת</div>
-            <audio
-              className="im-audio"
-              controls
-              src={content.audioDataUrl}
-              onPlay={() => setListened(true)}
-            />
-          </>
-        ) : (
-          <>
-            {speaking ? (
-              <>
-                <div className="im-eq" aria-hidden="true">
-                  {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((i) => (
-                    <span key={i} style={{ animationDelay: `${i * 0.07}s`, animationDuration: `${0.4 + (i % 4) * 0.11}s` }} />
-                  ))}
-                </div>
-                <div className="im-caption">🔊 מקריאים לך את הסיפור…</div>
-              </>
-            ) : (
-              <button type="button" className="btn btn-mustard btn-big" onClick={speak}>
-                ▶ השמע את הסיפור
-              </button>
-            )}
-          </>
-        )}
+        {hasAudio ? <audio className="im-audio" controls src={content.audioDataUrl} onPlay={() => setListened(true)} />
+          : speaking ? null : (
+            <button type="button" className={`btn ${listened ? 'btn-teal' : 'btn-coral btn-big'}`} onClick={speak}>
+              <Icon name="play" size={20} /> {listened ? 'השמעה חוזרת' : 'השמע את הסיפור'}
+            </button>
+          )}
 
-        {!showText && !listened && (
-          <div style={{ marginTop: 8 }}>
-            <div className="im-story-blur" aria-hidden="true">{content.storyText}</div>
-          </div>
-        )}
-        {(showText || listened) && (
-          <div className="im-story-shown pop-in" style={{ marginTop: 8 }}>{content.storyText}</div>
-        )}
-        {!listened && (
-          <button
-            type="button"
-            className="im-read-link"
-            onClick={() => { setShowText(true); setListened(true); }}
-          >
-            מעדיפים לקרוא? הצג את הטקסט
+        {showText || listened ? <div className="im-story-shown">{content.storyText}</div> : (
+          <button type="button" className="btn btn-ghost im-read-link" onClick={() => { setShowText(true); setListened(true); }}>
+            <Icon name="book" size={20} /> מעדיפים לקרוא? הצג את הטקסט
           </button>
         )}
       </div>
 
       {!listened ? (
-        <div className="im-locked">🔒 השאלה והתשובות ייפתחו אחרי שתשמעו את הסיפור</div>
+        <div className="im-locked"><Icon name="lock" /> <span>השאלה תיפתח אחרי שתשמעו או תקראו את הסיפור</span></div>
       ) : (
-        <div className="card pop-in">
-          <h3 className="section-title">❓ {content.question}</h3>
+        <div className="im-ask pop-in">
+          <h3>{content.question}</h3>
           <div className="im-options">
             {order.map((origIndex, pos) => {
               const isWrong = wrong.has(origIndex);
@@ -173,20 +136,14 @@ export function Player({ content, api }: StagePlayerProps<InspirationContent>) {
                   className={`im-option${isCorrect ? ' correct' : ''}${isWrong ? ' wrong shake' : ''}`}
                   onClick={() => choose(origIndex)}
                 >
-                  <span className="im-opt-badge">{isCorrect ? '✓' : isWrong ? '✗' : BADGE_LETTERS[pos] ?? pos + 1}</span>
+                  <span className="im-opt-badge">{isCorrect ? <Icon name="check" size={17} /> : isWrong ? <Icon name="close" size={16} /> : BADGE_LETTERS[pos] ?? pos + 1}</span>
                   <span>{content.options[origIndex]}</span>
                 </button>
               );
             })}
           </div>
-          {picked !== null && (
-            <div style={{ marginTop: 12 }}>
-              <div className="im-success pop-in">🎉 נכון מאוד! שמעתם מצוין!</div>
-            </div>
-          )}
-          {picked === null && wrong.size > 0 && (
-            <p className="muted" style={{ marginTop: 10 }}>לא בדיוק… נסו תשובה אחרת 💪</p>
-          )}
+          {picked !== null ? <Msg kind="good">נכון מאוד! הקשבתם מצוין.</Msg>
+            : wrong.size > 0 ? <Msg kind="bad" n={wrong.size}>לא זו. הסיפור פתוח למעלה: חפשו בו את המשפט שמדבר בדיוק על מה ששאלנו.</Msg> : null}
         </div>
       )}
     </div>
@@ -276,7 +233,7 @@ export function Editor({ content, onChange }: StageEditorProps<InspirationConten
       }, 250);
     } catch {
       stopTracks();
-      if (mountedRef.current) setRecError('לא קיבלנו גישה למיקרופון 🎤 בדקו את הרשאות הדפדפן ונסו שוב — זה לא חובה, תמיד יש הקראה אוטומטית.');
+      if (mountedRef.current) setRecError('לא קיבלנו גישה למיקרופון. בדקו את הרשאות הדפדפן ונסו שוב — זה לא חובה, תמיד יש הקראה אוטומטית.');
     }
   };
 
@@ -317,14 +274,14 @@ export function Editor({ content, onChange }: StageEditorProps<InspirationConten
                 checked={content.correctIndex === i}
                 onChange={() => onChange({ ...content, options, correctIndex: i })}
               />
-              נכונה ✓
+              נכונה
             </label>
           </div>
         ))}
       </div>
 
       <div className="im-rec-box">
-        <div className="im-rec-title">🎙 הקלטת הודעה קולית (לא חובה)</div>
+        <div className="im-rec-title">הקלטת הודעה קולית (לא חובה)</div>
         <p className="muted" style={{ marginBottom: 10 }}>
           הקליטו את הסיפור בקולכם — ככה זה נשמע אישי ומרגש הרבה יותר! עד {MAX_RECORD_SECONDS} שניות.
         </p>
@@ -336,22 +293,22 @@ export function Editor({ content, onChange }: StageEditorProps<InspirationConten
               מקליט… {elapsed} שניות (נותרו {Math.max(0, MAX_RECORD_SECONDS - elapsed)})
             </div>
             <div style={{ height: 10 }} />
-            <button type="button" className="btn btn-coral btn-big" onClick={stopRecording}>■ עצור הקלטה</button>
+            <button type="button" className="btn btn-coral btn-big" onClick={stopRecording}>עצור הקלטה</button>
           </div>
         ) : content.audioDataUrl ? (
           <div>
-            <div className="im-caption" style={{ color: 'var(--ink)' }}>🎙 יש הקלטה שמורה ({audioSizeKb} KB)</div>
+            <div className="im-caption">יש הקלטה שמורה ({audioSizeKb} KB)</div>
             <audio className="im-audio" controls src={content.audioDataUrl} />
-            <button type="button" className="btn btn-ghost" style={{ color: 'var(--coral-dark)', boxShadow: 'inset 0 0 0 2px var(--coral)' }} onClick={deleteRecording}>
-              🗑 מחק הקלטה
+            <button type="button" className="btn btn-ghost" onClick={deleteRecording}>
+              מחק הקלטה
             </button>
           </div>
         ) : (
-          <button type="button" className="btn btn-coral btn-big" onClick={startRecording}>● הקלט הודעה</button>
+          <button type="button" className="btn btn-teal btn-big" onClick={startRecording}>הקלט הודעה</button>
         )}
 
         {recError && <div className="im-rec-error">{recError}</div>}
-        {recWarn && <div className="im-rec-warn">⚠️ {recWarn}</div>}
+        {recWarn && <div className="im-rec-warn">{recWarn}</div>}
         <p className="field-hint muted" style={{ marginTop: 10, marginBottom: 0 }}>
           ההקלטה נשמרת במכשיר היוצר בלבד ואינה נכללת בקישור השיתוף (במקום זה השחקנים ישמעו הקראה אוטומטית).
         </p>

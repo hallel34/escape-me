@@ -35,51 +35,27 @@
 .inventory-empty { opacity: .75; font-size: 14px; }
 
 /* ---------- in-room puzzle ---------- */
-.inroom-card { text-align: right; }
-.inroom-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-.inroom-prompt { font-size: 17px; font-weight: 600; line-height: 1.55; }
-.inroom-display { display: flex; gap: 10px; justify-content: center; margin: 14px 0; }
-.inroom-digit {
-  width: 52px; height: 62px; border-radius: 12px;
-  background: #241811; color: #ffd97a;
-  border: 2.5px solid var(--gold);
-  display: flex; align-items: center; justify-content: center;
-  font-size: 30px; font-weight: 900; font-family: monospace;
-  box-shadow: inset 0 0 18px rgba(0,0,0,.7);
-}
-.inroom-lock.is-wrong .inroom-digit { border-color: #ff6b4a; color: #ffb4a3; box-shadow: inset 0 0 18px rgba(120, 10, 0, .8), 0 0 14px rgba(255, 90, 60, .75); background: #3a1410; }
-.inroom-wrong { min-height: 24px; margin: 0 0 8px; text-align: center; font-weight: 800; color: var(--coral, #e4572e); }
-.inroom-digit.filled { color: #ffe9a8; text-shadow: 0 0 12px rgba(255, 200, 80, .9); }
-.inroom-keypad {
-  display: grid; grid-template-columns: repeat(3, 76px); gap: 10px;
-  justify-content: center; margin-bottom: 12px;
-}
-.inroom-key {
-  height: 58px; border-radius: 14px; border: none; cursor: pointer;
-  background: linear-gradient(180deg, #a0714a, #8b5e34);
-  color: #fff6e9; font-size: 24px; font-weight: 800;
-  box-shadow: 0 4px 0 #5c3d21, 0 6px 12px rgba(0,0,0,.3);
-}
-.inroom-key:active { transform: translateY(3px); box-shadow: 0 1px 0 #5c3d21; }
-.inroom-options { display: flex; flex-direction: column; gap: 10px; }
-.inroom-option {
-  background: #fff; color: var(--ink); border: 2.5px solid var(--wood);
-  border-radius: 14px; padding: 13px 16px; font-size: 16.5px; font-weight: 700;
-  text-align: right; cursor: pointer; width: 100%;
-}
-.inroom-option:hover { border-color: var(--teal); }
-.inroom-option.wrong { border-color: var(--coral); background: #fdeae3; opacity: .65; }
-.inroom-searching { font-size: 19px; font-weight: 800; padding: 22px 0; animation: invPulse 0.8s ease-in-out infinite alternate; }
-.inroom-success { text-align: center; padding: 8px 0 2px; }
-@keyframes invPulse { from { opacity: .55; } to { opacity: 1; } }
+.inroom-where { font-size: 14px; font-weight: 700; color: #7A4E22; }
+.inroom-prompt { font-size: 17.5px; font-weight: 600; line-height: 1.5; }
+.inroom-lock { display: grid; gap: 12px; justify-content: center; padding: 16px; border-radius: 18px; border: 1px solid var(--line-2); background: linear-gradient(180deg, #3A2E43, #1F1826); box-shadow: 0 16px 34px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.08); }
+.inroom-display { display: flex; gap: 8px; justify-content: center; }
+.inroom-digit { flex: 0 1 58px; min-width: 0; height: 64px; border-radius: 10px; display: grid; place-items: center; background: #0A070C; color: #8D7A5C; font-size: 32px; font-weight: 700; font-variant-numeric: tabular-nums; border: 1px solid var(--line-2); box-shadow: inset 0 4px 12px #000; }
+.inroom-digit.filled { color: var(--brass-hi); }
+.inroom-lock.is-wrong .inroom-digit { border-color: var(--bad); color: #FFC3B4; background: #34120C; }
+.inroom-keypad { display: grid; grid-template-columns: repeat(3, 84px); gap: 8px; }
+.inroom-key { height: 56px; border-radius: 12px; border: 1px solid var(--line); cursor: pointer; background: #4A3C55; color: var(--cream); font: inherit; font-size: 24px; font-weight: 700; box-shadow: 0 3px 0 #150F1A; transition: transform .1s, background-color .1s; }
+.inroom-key:active { transform: translateY(2px); box-shadow: 0 1px 0 #150F1A; background: #5F4D6C; }
+.inroom-key[data-key="0"] { grid-column: span 2; }
+.inroom-options { display: grid; gap: 8px; }
+.inroom-option { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 56px; padding: 10px 16px; border-radius: 12px; border: 1px solid var(--line-2); background: #33283C; color: var(--cream); font: inherit; font-size: 17px; font-weight: 600; text-align: start; cursor: pointer; transition: transform .16s var(--ease), border-color .16s; }
+.inroom-option:active { transform: scale(.98); }
+@media (hover: hover) { .inroom-option:not(:disabled):hover { border-color: var(--brass); } }
+.inroom-option.wrong { border-style: dashed; background: transparent; color: var(--cream-2); } .inroom-option.wrong span { text-decoration: line-through; } .inroom-option small { color: #FFB39F; font-size: 14px; }
+.inroom-searching { display: grid; gap: 14px; padding: 22px; text-align: center; font-size: 18px; font-weight: 600; } .inroom-searching .st-track { flex: none; } .inroom-searching .st-track i { width: 100%; animation: invFill 1.6s linear both; }
+@keyframes invFill { from { width: 0; } }
 .shake { animation: worldShake .38s ease; }
-@keyframes worldShake {
-  0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-8px); }
-  40% { transform: translateX(8px); }
-  60% { transform: translateX(-5px); }
-  80% { transform: translateX(5px); }
-}
+@keyframes worldShake { 20% { transform: translateX(-8px); } 40% { transform: translateX(8px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(5px); } }
+@media (max-height: 480px) and (orientation: landscape) { .inroom-lock { grid-template-columns: auto auto; align-items: center; gap: 24px; } .inroom-digit { width: 52px; } .inroom-key { height: 46px; } }
 
 /* ---------- 2D house fallback ---------- */
 .house2d { display: flex; flex-direction: column; gap: 12px; }
@@ -126,7 +102,7 @@
 .field-error { color: var(--coral-dark); font-weight: 700; font-size: 14px; }
 .field input[aria-invalid="true"] { border-color: var(--coral); }
 .field-legend { font-weight: 700; font-size: 15px; color: var(--ink); }
-.link-btn { background: none; border: none; cursor: pointer; font: inherit; font-weight: 800; color: var(--teal-dark); text-decoration: underline; padding: 0 6px; min-height: 28px; }
+.link-btn { background: none; border: none; cursor: pointer; font: inherit; font-weight: 800; color: var(--teal-dark); text-decoration: underline; text-underline-offset: 3px; padding: 0 8px; min-height: 44px; }
 .ok-box { background: #edf7ec; border: 2px solid var(--green); border-radius: 14px; padding: 10px 14px; color: #24481f; font-weight: 700; }
 .warn-box { background: #fff6dc; border: 2px solid var(--mustard); border-radius: 14px; padding: 10px 14px; color: #5a3d00; margin-top: 8px; }
 .warn-box ul { margin: 6px 0 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
@@ -135,7 +111,7 @@
 /* wrong answers: the shake is only motion — keep the red flash and the message when motion is reduced */
 @media (prefers-reduced-motion: reduce) {
   .shake { animation: none; }
-  .inroom-searching { animation: none; }
+  .inroom-searching .st-track i { animation: none; }
 }
 .signed-num { unicode-bidi: isolate; direction: ltr; }
 

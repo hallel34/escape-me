@@ -26,7 +26,7 @@ const HINT = 'רמז מיוחד של שרית';
   /* ---- creator ---- */
   const cctx = await mk({ permissions: ['clipboard-read', 'clipboard-write'] });
   const c = await page(cctx, url);
-  await c.getByText('במאי · יצירת משחק').click();
+  await c.locator('[data-testid=home-create]').click();
   await c.locator('[data-testid=name-input]').fill(NAME);
   await next(c, 3);
   // a distinctive orange picture (orange so the colour task accepts it), uploaded through the real file input
@@ -60,7 +60,7 @@ const HINT = 'רמז מיוחד של שרית';
   const pctx = await mk();
   const p = await page(pctx, link);
   const home = await body(p);
-  check('player: opened as a game from a link, with the creator\'s name', /משחק שקיבלתם בקישור/.test(home) && home.includes(NAME), home.slice(0, 120));
+  check('player: opened as a game from a link, with the creator\'s name', /הוזמנתם לחדר הבריחה של/.test(home) && home.includes(NAME), home.slice(0, 120));
   await p.getByText(/▶ לשחק/).first().click();
   await p.getByText('קדימה, בואו נתחיל').click();
   await p.getByText('התחל משחק').click();
@@ -72,7 +72,7 @@ const HINT = 'רמז מיוחד של שרית';
   if ((await p.locator('[data-testid=house-2d]').count()) === 0) await p.getByRole('button', { name: /חזרה/ }).first().click();
   await p.waitForSelector('[data-testid=house-2d]');
   await p.locator('[data-testid=spot-photo-puzzle]').click();
-  await p.getByText('📸 משימת צבע').waitFor();
+  await p.getByText('משימת צבע').waitFor();
   check('player: photo puzzle shows the creator\'s instructions (not the default)', (await body(p)).includes(PHOTO_TEXT) && !(await body(p)).includes('הבית של נועה'));
   await p.locator('[data-testid=photo-gallery-input]').setInputFiles(ORANGE);
   await p.locator('.photo-grid').waitFor();
@@ -90,7 +90,7 @@ const HINT = 'רמז מיוחד של שרית';
   check('hash tab: starts on the demo / own game, not the link', !(await body(h)).includes(NAME));
   await h.goto(link.slice(link.indexOf('#g=')).replace(/^/, url.replace(/#.*$/, '')));
   await h.waitForFunction((n) => document.body.innerText.includes(n), NAME);
-  check('hash tab: pasting a link into the open tab loads the link game', /משחק שקיבלתם בקישור/.test(await body(h)) && (await body(h)).includes(NAME));
+  check('hash tab: pasting a link into the open tab loads the link game', /הוזמנתם לחדר הבריחה של/.test(await body(h)) && (await body(h)).includes(NAME));
   check('hash tab: no page errors', h.errors.length === 0, h.errors[0]);
   await hctx.close();
 

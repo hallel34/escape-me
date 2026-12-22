@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { StagePlayerProps, StageEditorProps, CompassContent } from '../types';
 import { TextField, NumberField } from '../components/ui';
 import { needsOrientationPermission, requestOrientationPermission } from '../lib/device';
+import { Icon } from '../ui/icons';
+import { Msg } from './Msg';
+import './stages.css';
 import './compass-facts.css';
 
 type Phase = 'select' | 'aim' | 'sum';
@@ -32,7 +35,7 @@ export function Player({ content, api }: StagePlayerProps<CompassContent>) {
   const [heading, setHeading] = useState(0);
   const [hold, setHold] = useState(0);
   const [dragMode, setDragMode] = useState(true);
-  const [sensorNote, setSensorNote] = useState('מצב גרירה פעיל — גררו על המצפן, או הפעילו מצפן אמיתי מהטלפון 📱');
+  const [sensorNote, setSensorNote] = useState('גררו את המצפן ימינה ושמאלה, או הפעילו את המצפן של הטלפון.');
   const [sumInput, setSumInput] = useState('');
   const [message, setMessage] = useState<{ text: string; kind: 'bad' | 'good' | 'info' } | null>(null);
   const [success, setSuccess] = useState(false);
@@ -75,7 +78,7 @@ export function Player({ content, api }: StagePlayerProps<CompassContent>) {
     }
     if (h === null || Number.isNaN(h)) return;
     sensorGotEventRef.current = true;
-    setSensorNote('המצפן פעיל 🧭 סובבו את הטלפון עד שתגיעו ליעד!');
+    setSensorNote('המצפן פעיל. סובבו את הטלפון עד שתגיעו ליעד.');
     setHeadingBoth(h);
   };
 
@@ -101,7 +104,7 @@ export function Player({ content, api }: StagePlayerProps<CompassContent>) {
     if (needsOrientationPermission()) {
       const granted = await requestOrientationPermission();
       if (!granted) {
-        setSensorNote('לא ניתנה הרשאת מצפן — ממשיכים במצב גרירה ✋');
+        setSensorNote('לא ניתנה הרשאה למצפן, אז ממשיכים בגרירה.');
         setDragModeBoth(true);
         return;
       }
@@ -112,7 +115,7 @@ export function Player({ content, api }: StagePlayerProps<CompassContent>) {
     window.addEventListener('deviceorientation', stored, true);
     window.addEventListener('deviceorientationabsolute', stored, true);
     setDragModeBoth(false);
-    setSensorNote('מחכה לאות מהמצפן… סובבו קצת את הטלפון 🔄');
+    setSensorNote('מחכים לאות מהמצפן… סובבו קצת את הטלפון.');
     if (sensorTimerRef.current !== null) window.clearTimeout(sensorTimerRef.current);
     sensorTimerRef.current = window.setTimeout(() => {
       if (!sensorGotEventRef.current) {
@@ -120,7 +123,7 @@ export function Player({ content, api }: StagePlayerProps<CompassContent>) {
         window.removeEventListener('deviceorientation', stored, true);
         window.removeEventListener('deviceorientationabsolute', stored, true);
         setDragModeBoth(true);
-        setSensorNote('המכשיר לא שלח נתוני מצפן — עברנו אוטומטית למצב גרירה ✋');
+        setSensorNote('אין כאן מצפן, אז עברנו לגרירה.');
       }
     }, 3000);
   };
@@ -136,10 +139,10 @@ export function Player({ content, api }: StagePlayerProps<CompassContent>) {
     api.feedback('good');
     const remaining = selectedRef.current.filter((i) => !next.has(i));
     if (remaining.length === 0) {
-      setMessage({ text: 'שתי העובדות נעולות! 🔒 עכשיו חשבו את הקוד', kind: 'good' });
+      setMessage({ text: 'שתי העובדות נעולות! עכשיו מחשבים את הקוד.', kind: 'good' });
       later(() => setPhase('sum'), 850);
     } else {
-      setMessage({ text: 'ננעל! ✓ עברו לעובדה הבאה', kind: 'good' });
+      setMessage({ text: 'ננעל! ממשיכים לעובדה השנייה.', kind: 'good' });
       later(() => setActiveFact(remaining[0]), 450);
     }
   };
@@ -172,7 +175,7 @@ export function Player({ content, api }: StagePlayerProps<CompassContent>) {
       if (prev.includes(idx)) {
         next = prev.filter((i) => i !== idx);
       } else if (prev.length >= 2) {
-        setMessage({ text: 'אפשר לבחור רק 2 עובדות — בטלו אחת כדי להחליף', kind: 'info' });
+        setMessage({ text: 'אפשר לבחור רק שתיים. בטלו אחת כדי להחליף.', kind: 'info' });
         return prev;
       } else {
         next = [...prev, idx];
@@ -203,7 +206,12 @@ export function Player({ content, api }: StagePlayerProps<CompassContent>) {
       api.feedback('bad');
       setShakeSum(true);
       later(() => setShakeSum(false), 500);
-      setMessage({ text: 'אחת העובדות שבחרתם אינה נכונה — בחרו מחדש', kind: 'bad' });
+      setMessage({
+        text: selected.some((i) => content.facts[i].isTrue)
+          ? 'עובדה אחת נכונה ואחת לא. חשבו מי מהן פחות מתאימה לה, ובחרו שוב.'
+          : 'שתי העובדות האלה לא נכונות. אפשר לוותר על שתיהן ולבחור אחרות.',
+        kind: 'bad',
+      });
       selectedRef.current = [];
       lockedRef.current = new Set();
       setSelected([]);
@@ -219,7 +227,8 @@ export function Player({ content, api }: StagePlayerProps<CompassContent>) {
       api.feedback('bad');
       setShakeSum(true);
       later(() => setShakeSum(false), 500);
-      setMessage({ text: 'העובדות נכונות! אבל הסכום לא — חשבו שוב', kind: 'bad' });
+      setMessage({ text: `העובדות נכונות, רק החיבור עוד לא. הסכום הנכון ${entered < trueSum ? 'גדול' : 'קטן'} יותר ממה שהקשתם.`, kind: 'bad' });
+      setSumInput('');
       return;
     }
     setSuccess(true);
@@ -249,44 +258,44 @@ export function Player({ content, api }: StagePlayerProps<CompassContent>) {
   };
   const onPointerUp = () => { dragRef.current = null; };
 
+  const step = phase === 'select' ? 1 : phase === 'aim' ? 2 : 3;
+  const stepName = ['בחירת עובדות', 'כיוון במצפן', 'קוד הסכום'][step - 1];
   const closenessPct = Math.round((1 - activeDiff / 180) * 100);
 
   return (
-    <div className="cf-wrap">
-      <div className="note">🧭 {content.instructions}</div>
+    <div className="st">
+      <div className="note">{content.instructions}</div>
 
-      {message && phase !== 'sum' && (
-        <div className={`cf-msg ${message.kind} pop-in`}>{message.text}</div>
-      )}
+      <div className="st-bar cf-steps">
+        <span>שלב <b>{step}</b> מתוך 3 · {stepName}</span>
+        <div className="cf-rail" aria-hidden="true">{[1, 2, 3].map((n) => <i key={n} className={n <= step ? 'on' : ''} />)}</div>
+        {phase === 'select' ? <span role="status">נבחרו <b dir="ltr">{selected.length}/2</b></span> : null}
+      </div>
+
+      {message && phase !== 'sum' && <Msg kind={message.kind}>{message.text}</Msg>}
 
       {phase === 'select' && (
         <>
-          <span className="chip chip-teal cf-phase-chip">שלב 1 מתוך 3 · בחירת עובדות</span>
-          <h3 className="section-title">בחרו את 2 העובדות הנכונות לדעתכם ({selected.length}/2)</h3>
           <div className="cf-facts-grid">
             {content.facts.map((fact, i) => {
               const isSel = selected.includes(i);
               return (
-                <button key={i} type="button" className={`cf-fact${isSel ? ' selected pop-in' : ''}`} onClick={() => toggleFact(i)}>
-                  {isSel && <span className="cf-check">✓</span>}
+                <button key={i} type="button" aria-pressed={isSel} className={`cf-fact${isSel ? ' selected' : ''}`} onClick={() => toggleFact(i)}>
                   <span className="cf-fact-num">{fact.number}</span>
                   <span className="cf-fact-text">{fact.text}</span>
-                  <span className="cf-fact-tags">
-                    <span className="chip chip-plum">🧭 {fact.bearing}°</span>
-                  </span>
+                  {isSel && <span className="cf-check"><Icon name="check" size={16} /></span>}
                 </button>
               );
             })}
           </div>
-          <button type="button" className="btn btn-teal btn-big" disabled={selected.length !== 2} onClick={startAim}>
-            {selected.length === 2 ? 'קדימה, למצפן! 🧭' : `בחרו עוד ${2 - selected.length} עובדות`}
+          <button type="button" className="btn btn-coral btn-big" disabled={selected.length !== 2} onClick={startAim}>
+            {selected.length === 2 ? <><Icon name="compass" /> קדימה, למצפן</> : selected.length === 1 ? 'בחרו עוד עובדה אחת' : 'בחרו 2 עובדות נכונות'}
           </button>
         </>
       )}
 
       {phase === 'aim' && (
         <>
-          <span className="chip chip-teal cf-phase-chip">שלב 2 מתוך 3 · כיוון במצפן</span>
           <div className="cf-tabs">
             {selected.map((factIdx) => {
               const fact = content.facts[factIdx];
@@ -295,24 +304,18 @@ export function Player({ content, api }: StagePlayerProps<CompassContent>) {
                 <button
                   key={factIdx}
                   type="button"
+                  aria-pressed={activeFact === factIdx}
                   className={`cf-tab${activeFact === factIdx ? ' active' : ''}${isLocked ? ' locked' : ''}`}
                   onClick={() => { if (!isLocked) setActiveFact(factIdx); }}
                 >
-                  {isLocked ? '✓ ' : '🧭 '}{fact.number} · יעד {fact.bearing}°
+                  <span>{fact.text}</span>
+                  <small>{isLocked ? <><Icon name="lock" size={15} /> ננעל</> : `יעד ${fact.bearing}°`}</small>
                 </button>
               );
             })}
           </div>
 
-          <div className="card cf-dial-zone">
-            {activeFact !== null && (
-              <div className="cf-readout">
-                🎯 המטרה: <b>{content.facts[activeFact].text}</b>
-                <br />
-                כיוון נוכחי: <span className="gold-text" style={{ fontSize: 21 }}>{heading}°</span> · יעד: <b>{activeBearing}°</b>
-              </div>
-            )}
-
+          <div className="cf-dial-zone">
             <div
               className={`cf-dial${inWindow ? ' in-window' : ''}`}
               onPointerDown={onPointerDown}
@@ -321,9 +324,17 @@ export function Player({ content, api }: StagePlayerProps<CompassContent>) {
               onPointerCancel={onPointerUp}
               role="slider"
               aria-label="מצפן"
+              aria-valuemin={0}
+              aria-valuemax={359}
               aria-valuenow={heading}
+              tabIndex={dragMode ? 0 : undefined}
+              onKeyDown={(e) => {
+                const by = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 5 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -5 : 0;
+                if (!dragMode || by === 0) return;
+                e.preventDefault(); setHeadingBoth(headingRef.current + by);
+              }}
             >
-              <div className="cf-needle">▼</div>
+              <div className="cf-needle" />
               <div className="cf-rose" style={{ transform: `rotate(${-heading}deg)` }}>
                 {Array.from({ length: 24 }, (_, i) => i * 15).map((a) => (
                   <div
@@ -338,33 +349,28 @@ export function Player({ content, api }: StagePlayerProps<CompassContent>) {
                 <div className="cf-cardinal" style={{ ...polar(34, 270), transform: 'translate(-50%,-50%)' }}>מערב</div>
               </div>
               {activeFact !== null && (
-                <div className="cf-target-dot" style={polar(40, activeBearing - heading)}>⭐</div>
+                <div className="cf-target-dot" style={polar(40, activeBearing - heading)} aria-hidden="true"><Icon name="star" size={26} /></div>
               )}
               <div className="cf-center">
                 <div className="cf-center-deg">{heading}°</div>
-                <div className="cf-center-label">{locked.has(activeFact ?? -1) ? 'ננעל ✓' : `יעד ${activeBearing}°`}</div>
+                <div className="cf-center-label">{locked.has(activeFact ?? -1) ? 'ננעל' : `יעד ${activeBearing}°`}</div>
               </div>
             </div>
 
-            <div style={{ width: '100%' }}>
-              <div className="muted" style={{ marginBottom: 5, fontWeight: 700 }}>כמה אתם קרובים ליעד? {activeDiff}° ממנו</div>
-              <div className="cf-close-track"><div className="cf-close-fill" style={{ width: `${closenessPct}%` }} /></div>
+            <div className="cf-near" role="status">
+              <span>{inWindow ? 'בול! הישארו ככה…' : activeDiff <= 30 ? 'חם מאוד, עוד קצת' : activeDiff <= 70 ? 'מתחמם' : 'קר, המשיכו לסובב'}</span>
+              <div className="st-track"><i className={inWindow ? 'hold' : ''} style={{ width: `${inWindow ? hold * 100 : closenessPct}%` }} /></div>
+              <b>{activeDiff}°</b>
             </div>
 
-            {inWindow ? (
-              <div style={{ width: '100%' }}>
-                <div style={{ textAlign: 'center', fontWeight: 900, fontSize: 17.5, color: 'var(--green-dark)', marginBottom: 6 }}>🎯 בול! הישארו ככה…</div>
-                <div className="cf-hold-track"><div className="cf-hold-fill" style={{ width: `${hold * 100}%` }} /></div>
-              </div>
-            ) : (
-              <div className="muted" style={{ fontWeight: 700, textAlign: 'center' }}>
-                {activeDiff <= 30 ? 'חם־חם! עוד קצת… 🔥' : activeDiff <= 70 ? 'מתחמם… 🌡️' : 'קר… המשיכו לסובב ❄️'}
+            {dragMode && (
+              <div className="cf-nudge" dir="ltr">
+                {[-10, -1, 1, 10].map((d) => <button key={d} type="button" className="btn btn-teal" onClick={() => setHeadingBoth(heading + d)}>{d > 0 ? `+${d}` : `−${-d}`}°</button>)}
               </div>
             )}
-
-            <div className="cf-step-row">
-              <button type="button" className="btn btn-mustard" onClick={enableCompass}>הפעל מצפן 🧭</button>
-              <label className="toggle-row" style={{ gap: 8, padding: 0 }}>
+            <div className="cf-modes">
+              <button type="button" className="btn btn-ghost" onClick={enableCompass}><Icon name="compass" size={20} /> הפעל מצפן</button>
+              <label className="toggle-row">
                 <span>מצב גרירה</span>
                 <span className="switch">
                   <input type="checkbox" checked={dragMode} onChange={(e) => setDragModeBoth(e.target.checked)} />
@@ -372,64 +378,36 @@ export function Player({ content, api }: StagePlayerProps<CompassContent>) {
                 </span>
               </label>
             </div>
-            {dragMode && (
-              <div className="cf-step-row">
-                <button type="button" className="btn btn-ghost" style={{ color: 'var(--wood-dark)', boxShadow: 'inset 0 0 0 2px var(--wood)', padding: '8px 13px' }} onClick={() => setHeadingBoth(heading - 10)}>−10°</button>
-                <button type="button" className="btn btn-ghost" style={{ color: 'var(--wood-dark)', boxShadow: 'inset 0 0 0 2px var(--wood)', padding: '8px 13px' }} onClick={() => setHeadingBoth(heading - 1)}>−1°</button>
-                <button type="button" className="btn btn-ghost" style={{ color: 'var(--wood-dark)', boxShadow: 'inset 0 0 0 2px var(--wood)', padding: '8px 13px' }} onClick={() => setHeadingBoth(heading + 1)}>+1°</button>
-                <button type="button" className="btn btn-ghost" style={{ color: 'var(--wood-dark)', boxShadow: 'inset 0 0 0 2px var(--wood)', padding: '8px 13px' }} onClick={() => setHeadingBoth(heading + 10)}>+10°</button>
-              </div>
-            )}
-            <div className="cf-sensor-note">{sensorNote}</div>
+            <p className="muted cf-sensor-note">{sensorNote}</p>
           </div>
         </>
       )}
 
       {phase === 'sum' && (
         <>
-          <span className="chip chip-teal cf-phase-chip">שלב 3 מתוך 3 · קוד הסכום</span>
-          <div className="cf-facts-grid">
-            {selected.map((factIdx) => {
-              const fact = content.facts[factIdx];
-              return (
-                <div key={factIdx} className="cf-fact locked">
-                  <span className="cf-check gold">✓</span>
-                  <span className="cf-fact-num">{fact.number}</span>
-                  <span className="cf-fact-text">{fact.text}</span>
+          <div className="cf-sum-facts">
+            {selected.map((factIdx, k) => (
+              <span key={factIdx} className="cf-sum-pair">{k > 0 ? <i aria-hidden="true">+</i> : null}
+                <span className="cf-fact locked"><span className="cf-fact-num">{content.facts[factIdx].number}</span><span className="cf-fact-text">{content.facts[factIdx].text}</span></span></span>
+            ))}
+          </div>
+          {success ? (
+            <div className="st-win cf-success pop-in"><Icon name="unlock" /><h3>הקוד נכון, המנעול נפתח!</h3></div>
+          ) : (
+            <>
+              <h3>מהו סכום שני המספרים?</h3>
+              <div className={`cf-lock${shakeSum ? ' shake' : ''}`}>
+                <div className="cf-sum-display" aria-label="הקוד שהוזן">{sumInput === '' ? '··' : sumInput}</div>
+                <div className="cf-keypad">
+                  {['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0'].map((k) => (
+                    <button key={k} type="button" className="cf-key" aria-label={k === '⌫' ? 'מחיקת ספרה' : k} onClick={() => { if (k === '⌫') setSumInput((v) => v.slice(0, -1)); else pushDigit(k); }}>{k}</button>
+                  ))}
                 </div>
-              );
-            })}
-          </div>
-          <div className="card">
-            <h3 className="section-title">🔓 מהו סכום שני המספרים?</h3>
-            <p className="muted">חברו את המספרים של שתי העובדות שנעלתם — והקישו את הקוד:</p>
-            <div className={`cf-sum-display${shakeSum ? ' shake' : ''}`}>{sumInput === '' ? '____' : sumInput}</div>
-            <div style={{ height: 12 }} />
-            <div className="cf-keypad">
-              {['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', '✓'].map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  className="cf-key"
-                  onClick={() => {
-                    if (k === '⌫') setSumInput((p) => p.slice(0, -1));
-                    else if (k === '✓') submitSum();
-                    else pushDigit(k);
-                  }}
-                >
-                  {k}
-                </button>
-              ))}
-            </div>
-            {message && <div className={`cf-msg ${message.kind}${shakeSum ? ' shake' : ''}`} style={{ marginTop: 12 }}>{message.text}</div>}
-            {success ? (
-              <div className="cf-success pop-in" style={{ marginTop: 12 }}>🎉 הקוד נכון! פתחתם את המנעול!</div>
-            ) : (
-              <button type="button" className="btn btn-green btn-big" style={{ marginTop: 12 }} disabled={sumInput === ''} onClick={submitSum}>
-                בדוק את הקוד 🔓
-              </button>
-            )}
-          </div>
+              </div>
+              {message ? <Msg kind={message.kind}>{message.text}</Msg> : null}
+              <button type="button" className="btn btn-coral btn-big" disabled={sumInput === ''} onClick={submitSum}>בדיקת הקוד</button>
+            </>
+          )}
         </>
       )}
     </div>
@@ -465,20 +443,20 @@ export function Editor({ content, onChange }: StageEditorProps<CompassContent>) 
           </div>
           <label className="cf-true-toggle">
             <input type="checkbox" checked={fact.isTrue} onChange={(e) => updateFact(i, { isTrue: e.target.checked })} />
-            עובדה נכונה ✓
+            עובדה נכונה
           </label>
         </div>
       ))}
       <button
         type="button"
         className="btn btn-ghost"
-        style={{ color: 'var(--wood-dark)', boxShadow: 'inset 0 0 0 2px var(--wood)', marginBottom: 12 }}
+        style={{ marginBottom: 12 }}
         onClick={() => onChange({ ...content, facts: [...content.facts, { text: '', number: 0, isTrue: false, bearing: 0 }] })}
       >
         + הוספת עובדה
       </button>
       <div className={`cf-valid${trueCount !== 2 ? ' bad' : ''}`}>
-        מסומנות כנכונות: {trueCount} (חייבות להיות בדיוק 2){trueCount !== 2 ? ' ⚠️' : ' ✓'}
+        מסומנות כנכונות: {trueCount} (חייבות להיות בדיוק 2)
       </div>
     </div>
   );

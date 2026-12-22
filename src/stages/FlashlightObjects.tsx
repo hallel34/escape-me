@@ -3,6 +3,9 @@ import type { PointerEvent as ReactPointerEvent, TouchEvent as ReactTouchEvent }
 import type { StagePlayerProps, StageEditorProps, FlashlightContent } from '../types';
 import { PairsListField } from '../components/ui';
 import { isWebGLAvailable } from '../lib/webgl';
+import { Icon } from '../ui/icons';
+import { Msg } from './Msg';
+import './stages.css';
 import './flashlight-objects.css';
 
 const LazyFlashlightRoom3D = lazy(() => import('../three/FlashlightRoom3D'));
@@ -12,10 +15,10 @@ export const BEAM_RADIUS_FRAC = 0.27;
 const PICK_FRAC = 0.7; // of the beam radius
 const DARK_TAP_PENALTY = -10;
 const DECOY_PENALTY = -20;
-export const DARK_MSG = 'חשוך שם — הזיזו את הפנס אל החפץ, ורק אז הקישו עליו';
-export const DECOY_MSG = 'זה לא אחד מהחפצים שלה — נסו חפץ אחר';
+export const DARK_MSG = 'חשוך שם. גררו קודם את האור אל החפץ, ורק אז הקישו עליו.';
+export const DECOY_MSG = 'זה לא אחד מהחפצים שלה, וסימנו אותו. חשבו מה היא באמת אוהבת, והאירו פינה אחרת.';
 
-const TORCH_UNSUPPORTED_MSG = 'הפנס האמיתי לא נתמך כאן — ממשיכים עם הפנס שעל המסך';
+const TORCH_UNSUPPORTED_MSG = 'אין כאן גישה לפנס של הטלפון. ממשיכים עם הפנס שעל המסך.';
 
 /** Deterministic spread positions (% of room), no overlaps. */
 const POSITIONS = [
@@ -148,7 +151,7 @@ function Flashlight2D({ content, celebrantName, api }: StagePlayerProps<Flashlig
     setFlMsg(msg);
     setMiss(true);
     later(() => setMiss(false), 450);
-    later(() => setFlMsg((m) => (m === msg ? null : m)), 1800);
+    later(() => setFlMsg((m) => (m === msg ? null : m)), 4000);
   };
 
   const finishOnce = () => {
@@ -233,8 +236,8 @@ function Flashlight2D({ content, celebrantName, api }: StagePlayerProps<Flashlig
   const correctTotal = objects.filter((o) => o.isCorrect).length;
 
   return (
-    <div className="card pop-in">
-      <div className="note" style={{ marginBottom: 14 }}>{content.instructions}</div>
+    <div className="st">
+      <div className="note">{content.instructions}</div>
 
       <div
         ref={roomRef}
@@ -268,29 +271,28 @@ function Flashlight2D({ content, celebrantName, api }: StagePlayerProps<Flashlig
         {objects.map((obj, i) => (found.has(i) ? (
           <div key={`found-${obj.label}-${i}`} className="fl-found pop-in" style={{ left: `${obj.x}%`, top: `${obj.y}%` }} aria-hidden="true">
             {obj.emoji}
-            <span className="fl-found-check">✓</span>
+            <span className="fl-found-check"><Icon name="check" size={15} /></span>
           </div>
         ) : null))}
       </div>
 
-      <div className="fl-basket">
-        <span>🧺 בסל: {foundObjects.length} מתוך {correctTotal}</span>
-        {foundObjects.map((o) => (
-          <span key={o.label} className="chip chip-green pop-in">{o.emoji} {o.label}</span>
-        ))}
-        {foundObjects.length === 0 ? <span className="muted">החפצים של {celebrantName} עדיין מסתתרים בחושך…</span> : null}
-      </div>
+      <div className={`fl-msg-live${flMsg ? ' on' : ''}`} role="status" data-testid="fl-feedback">{flMsg ?? ''}</div>
+      {done ? (
+        <div className="st-win fl-success pop-in"><Icon name="check" /><h3>מצאתם את כל החפצים של {celebrantName}!</h3></div>
+      ) : flMsg ? null : <p className="muted fl-tip">גררו כדי להאיר. אפשר להקיש על חפץ רק כשהוא מואר.</p>}
 
-      <div className="fl-toolbar">
-        <button type="button" className={`btn ${torchOn ? 'btn-coral' : 'btn-mustard'}`} disabled={torchBusy} onClick={() => { void toggleTorch(); }}>
-          {torchOn ? 'כבה פנס אמיתי' : '🔦 פנס אמיתי'}
+      <div className="fl-foot">
+        <div className="fl-basket">
+          <span>בסל: {foundObjects.length} מתוך {correctTotal}</span>
+          {foundObjects.map((o) => (
+            <span key={o.label} className="chip pop-in">{o.emoji} {o.label}</span>
+          ))}
+        </div>
+        <button type="button" className="btn btn-ghost" aria-pressed={torchOn} disabled={torchBusy} onClick={() => { void toggleTorch(); }}>
+          <Icon name="torch" size={20} /> {torchOn ? 'כיבוי הפנס' : 'פנס אמיתי'}
         </button>
-        <span className="muted" style={{ alignSelf: 'center' }}>גררו אצבע או עכבר כדי להאיר — אפשר להקיש על חפץ רק כשהוא באלומה 🔦</span>
       </div>
-      <div className="fl-msg-live" role="status" data-testid="fl-feedback">{flMsg ?? ''}</div>
-      {torchMsg ? <div className="fl-msg pop-in">{torchMsg}</div> : null}
-
-      {done ? <div className="fl-success pop-in">🎉 מצאתם את כל החפצים של {celebrantName}!</div> : null}
+      {torchMsg ? <Msg kind="info">{torchMsg}</Msg> : null}
     </div>
   );
 }
@@ -298,7 +300,7 @@ function Flashlight2D({ content, celebrantName, api }: StagePlayerProps<Flashlig
 export function Player(props: StagePlayerProps<FlashlightContent>) {
   if (isWebGLAvailable()) {
     return (
-      <Suspense fallback={<div className="card pop-in" style={{ textAlign: 'center', fontWeight: 800 }}>טוען את החדר התלת־ממדי… 🔦</div>}>
+      <Suspense fallback={<div className="panel pop-in" style={{ textAlign: 'center', fontWeight: 700 }}>טוען את החדר התלת־ממדי…</div>}>
         <LazyFlashlightRoom3D {...props} />
       </Suspense>
     );

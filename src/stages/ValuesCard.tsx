@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StagePlayerProps, StageEditorProps, ValuesCardContent } from '../types';
 import { TextField, TextAreaField } from '../components/ui';
+import { calmMotion } from '../lib/settings';
+import { Icon } from '../ui/icons';
+import { Msg } from './Msg';
+import './stages.css';
 import './values-card.css';
 
 type CoverState = { index: number; revealed: boolean } | null;
@@ -21,6 +25,7 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<ValuesC
   const finishedRef = useRef(false);
   const timersRef = useRef<number[]>([]);
   const busyRef = useRef(false);
+  const zoneRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const timers = timersRef.current;
@@ -36,6 +41,8 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<ValuesC
     busyRef.current = true;
     const card = content.cards[idx];
     setCover({ index: idx, revealed: false });
+    // the cover slides over the story: on a small screen bring it back into view
+    zoneRef.current?.scrollIntoView({ block: 'nearest', behavior: calmMotion() ? 'auto' : 'smooth' });
 
     later(() => {
       setCover({ index: idx, revealed: true });
@@ -65,14 +72,13 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<ValuesC
   const coverLetters = cover !== null && !coverCard?.isCorrect ? wrongLetters(content.storyText) : [];
 
   return (
-    <div className="vc-wrap">
-      <div className="note">💎 {content.instructions}</div>
+    <div className="st">
+      <div className="note">{content.instructions}</div>
 
-      <div className="vc-stage-zone">
-        <div className="vc-book pop-in">
-          <div className="vc-book-title">📖 סיפור קצר על {celebrantName}</div>
+      <div className="vc-stage-zone" ref={zoneRef}>
+        <div className="vc-book">
+          <div className="vc-book-title">סיפור קצר על {celebrantName}</div>
           <div className="vc-book-text">{content.storyText}</div>
-          <div className="vc-book-page">~ עמוד אחד מתוך ספר החיים ~</div>
         </div>
 
         <div className={`vc-cover${cover !== null ? ' on' : ''}`} aria-hidden={cover === null}>
@@ -80,7 +86,7 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<ValuesC
             <>
               <div className="vc-cover-label">
                 {cover.revealed
-                  ? coverCard.isCorrect ? '✨ המילה הסודית נחשפה! ✨' : 'החלונות מראים…'
+                  ? coverCard.isCorrect ? 'המילה הסודית נחשפה!' : 'החלונות מראים…'
                   : 'הכרטיסייה מכסה את הסיפור…'}
               </div>
               {coverCard.isCorrect ? (
@@ -91,7 +97,7 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<ValuesC
                         <span key={i} className="pop-in" style={{ animationDelay: `${i * 0.13}s` }}>{ch}</span>
                       ))}
                     </div>
-                    <div className="vc-cover-sub">זו מילת הערך של {celebrantName}! 💎</div>
+                    <div className="vc-cover-sub">זו מילת הערך של {celebrantName}</div>
                   </>
                 ) : (
                   <div className="vc-windows">
@@ -108,7 +114,7 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<ValuesC
                 </div>
               )}
               {cover.revealed && !coverCard.isCorrect && (
-                <div className="vc-cover-sub">אלה לא אותיות המילה הסודית… נסו כרטיסייה אחרת!</div>
+                <div className="vc-cover-sub">האותיות האלה לא מתחברות למילה</div>
               )}
             </>
           )}
@@ -116,14 +122,13 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<ValuesC
       </div>
 
       {success ? (
-        <div className="vc-success pop-in">
-          🎉 מצאתם את המילה הסודית: <span className="gold-text">{content.answerWord}</span>!
-        </div>
+        <div className="st-win vc-success pop-in"><Icon name="check" /><p>מצאתם את המילה הסודית</p><h3>{content.answerWord}</h3></div>
       ) : (
         <>
-          <h3 className="section-title" style={{ color: 'var(--paper)', textShadow: '0 2px 6px rgba(0,0,0,.5)' }}>
-            🤔 איזו כרטיסייה תחשוף את המילה הסודית?
-          </h3>
+          <h3 className="vc-ask">איזו כרטיסייה תחשוף את המילה הסודית?</h3>
+          {tried.size > 0 && wonIndex === null && (
+            <Msg kind="bad" n={tried.size}>האמירה הזו לא מתאימה לסיפור. קראו אותו שוב: מה הרעיון שחוזר בו מההתחלה ועד הסוף? {content.cards.length - tried.size === 1 ? 'נשארה כרטיסייה אחת.' : `נשארו ${content.cards.length - tried.size} כרטיסיות.`}</Msg>
+          )}
           <div className="vc-cards">
             {content.cards.map((card, i) => {
               const isTried = tried.has(i);
@@ -136,21 +141,14 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<ValuesC
                   className={`vc-card-btn${isTried ? ' tried' : ''}${isWon ? ' won' : ''}`}
                   onClick={() => tapCard(i)}
                 >
-                  {isTried && <span className="vc-tried-badge">✗ נוסתה</span>}
-                  {isWon && <span className="vc-tried-badge" style={{ background: 'var(--gold)', color: '#3A2708' }}>✓ זו היא!</span>}
-                  <div className="vc-card-statement">{card.statement}</div>
-                  <div className="vc-holes" aria-hidden="true">
-                    {[0, 1, 2, 3].map((h) => <span key={h} className="vc-hole" />)}
-                  </div>
+                  <span className="vc-card-statement">{card.statement}</span>
+                  {isTried ? <span className="vc-tried-badge">נוסתה</span> : (
+                    <span className="vc-holes" aria-hidden="true">{[0, 1, 2, 3].map((h) => <i key={h} />)}</span>
+                  )}
                 </button>
               );
             })}
           </div>
-          {tried.size > 0 && wonIndex === null && (
-            <p className="muted" style={{ color: 'rgba(255,246,233,.85)' }}>
-              נותרו {content.cards.length - tried.size} כרטיסיות לנסות — חשבו איזו מהן מתחברת באמת לסיפור 💭
-            </p>
-          )}
         </>
       )}
     </div>
@@ -192,7 +190,7 @@ export function Editor({ content, onChange }: StageEditorProps<ValuesCardContent
                   cards: cards.map((c, j) => ({ ...c, isCorrect: j === i })),
                 })}
               />
-              זו הכרטיסייה הנכונה ✓
+              זו הכרטיסייה הנכונה
             </label>
           </div>
         ))}
@@ -200,8 +198,8 @@ export function Editor({ content, onChange }: StageEditorProps<ValuesCardContent
 
       <div className={`vc-valid${correctCount !== 1 ? ' bad' : ''}`}>
         {correctCount === 1
-          ? '✓ מסומנת בדיוק כרטיסייה נכונה אחת'
-          : `⚠️ מסומנות ${correctCount} כרטיסיות נכונות — חייבת להיות בדיוק 1`}
+          ? 'מסומנת בדיוק כרטיסייה נכונה אחת'
+          : `מסומנות ${correctCount} כרטיסיות נכונות — חייבת להיות בדיוק 1`}
       </div>
     </div>
   );

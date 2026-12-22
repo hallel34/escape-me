@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StagePlayerProps, StageEditorProps, TargetShootingContent } from '../types';
 import { TextField, StringListField } from '../components/ui';
+import { calmMotion } from '../lib/settings';
+import { Icon } from '../ui/icons';
+import { Msg } from './Msg';
+import './stages.css';
 import './target-shooting.css';
 
 interface TargetItem {
@@ -11,10 +15,24 @@ interface TargetItem {
   duration: number;
   dir: 'ltr' | 'rtl';
   hit: boolean;
+  /** reduced motion: the target stands in one of six places instead of flying across */
+  still: number | null;
 }
+const STILL_SPOTS = [[4, 5], [54, 5], [4, 36], [54, 36], [4, 67], [54, 67]];
 
 /** Round length. v9: 30 -> 50 s (par 35 -> 55) — kinder on phones and for all ages. */
 const ROUND_S = 50;
+
+/** random height, but the one of a few tries that is farthest from the targets already flying: signs stay readable */
+const freeHeight = (alive: TargetItem[]): number => {
+  let best = 8; let bestGap = -1;
+  for (let i = 0; i < 6; i++) {
+    const y = 4 + Math.random() * 66;
+    const gap = Math.min(100, ...alive.map((t) => Math.abs(t.topPct - y)));
+    if (gap > bestGap) { best = y; bestGap = gap; }
+  }
+  return best;
+};
 
 export function Player({ content, api }: StagePlayerProps<TargetShootingContent>) {
   const [started, setStarted] = useState(false);
@@ -22,6 +40,9 @@ export function Player({ content, api }: StagePlayerProps<TargetShootingContent>
   const [targets, setTargets] = useState<TargetItem[]>([]);
   const [hits, setHits] = useState(0);
   const [flashBad, setFlashBad] = useState(false);
+  const [say, setSay] = useState<{ kind: 'good' | 'bad'; text: string; n: number } | null>(null);
+  /** a target is judged once, however many events one tap (or two fast ones) produces */
+  const judgedRef = useRef<Set<number>>(new Set());
   const [ended, setEnded] = useState(false);
 
   const idRef = useRef(0);
@@ -32,6 +53,7 @@ export function Player({ content, api }: StagePlayerProps<TargetShootingContent>
   const countRef = useRef<number | null>(null);
   const timersRef = useRef<number[]>([]);
   const endedRef = useRef(false);
+  const arenaRef = useRef<HTMLDivElement | null>(null);
 
   const later = (fn: () => void, ms: number) => { const id = window.setTimeout(fn, ms); timersRef.current.push(id); };
 
@@ -63,11 +85,17 @@ export function Player({ content, api }: StagePlayerProps<TargetShootingContent>
         id: idRef.current,
         label: pick.label,
         isCorrect: pick.isCorrect,
-        topPct: 8 + Math.random() * 62,
+        topPct: freeHeight(alive),
         duration: 3.5 + Math.random() * 4,
         dir: Math.random() < 0.5 ? 'ltr' : 'rtl',
         hit: false,
+        still: null,
       };
+      if (calmMotion()) {
+        const free = STILL_SPOTS.map((_, i) => i).filter((i) => !cur.some((t) => t.still === i));
+        if (free.length === 0) return cur;
+        item.still = free[Math.floor(Math.random() * free.length)];
+      }
       return [...cur, item];
     });
   };
@@ -85,12 +113,14 @@ export function Player({ content, api }: StagePlayerProps<TargetShootingContent>
 
   const retry = () => {
     endedRef.current = false; hitsRef.current = 0;
+    judgedRef.current.clear(); setSay(null);
     setNoHits(false); setEnded(false); setStarted(false); setHits(0); setTimeLeft(ROUND_S); setTargets([]);
   };
 
   const start = () => {
     if (started) return;
     setStarted(true);
+    arenaRef.current?.scrollIntoView?.({ block: 'nearest' }); // the whole arena in sight before anything moves
     spawnOne();
     later(spawnOne, 250);
     spawnRef.current = window.setInterval(spawnOne, 700);
@@ -107,7 +137,9 @@ export function Player({ content, api }: StagePlayerProps<TargetShootingContent>
   };
 
   const hitTarget = (item: TargetItem) => {
-    if (!started || ended || item.hit) return;
+    if (!started || ended || judgedRef.current.has(item.id)) return;
+    judgedRef.current.add(item.id);
+    setSay({ n: item.id, kind: item.isCorrect ? 'good' : 'bad', text: item.isCorrect ? `פגיעה! ${item.label}` : `״${item.label}״ לא אחת השאיפות שלה. קראו את השלט לפני שמקישים.` });
     if (item.isCorrect) {
       api.addPoints(30);
       api.feedback('good');
@@ -125,49 +157,52 @@ export function Player({ content, api }: StagePlayerProps<TargetShootingContent>
     }
   };
 
+  /* a still target leaves by itself after the time it would have needed to cross */
+  const stillIds = targets.filter((t) => t.still !== null && !t.hit).map((t) => t.id).join();
+  const expiryRef = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    targets.forEach((t) => {
+      if (t.still === null || expiryRef.current.has(t.id)) return;
+      expiryRef.current.add(t.id);
+      later(() => setTargets((cur) => cur.filter((x) => x.id !== t.id)), t.duration * 1000);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stillIds]);
+
   return (
-    <div className="target-wrap">
+    <div className="st target-wrap">
       <div className="note">{content.instructions}</div>
 
-      <div className="card" style={{ padding: 12 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-          <span className="chip chip-coral">🎯 פגיעות: {hits}</span>
-          <div style={{ textAlign: 'center' }}>
-            <div className={`target-countdown ${timeLeft <= 5 && started && !ended ? 'urgent' : ''}`} style={{ color: started ? undefined : 'var(--wood-dark)', textShadow: 'none', fontSize: started ? 44 : 36 }}>
-              {started ? `${timeLeft}` : String(ROUND_S)}
-            </div>
-            <div className="muted" style={{ fontSize: 12, fontWeight: 800 }}>שניות ⏱️</div>
-          </div>
-          <span className="chip chip-teal">{content.correct.length} שאיפות אמיתיות</span>
-        </div>
+      <div className="st-bar">
+        <span><Icon name="target" size={18} /> פגיעות <b>{hits}</b></span>
+        <div className="st-track" aria-hidden="true"><i style={{ width: `${(timeLeft / ROUND_S) * 100}%` }} /></div>
+        <span className={`target-countdown${timeLeft <= 5 && started && !ended ? ' urgent' : ''}`}><Icon name="clock" size={18} /> <b>{timeLeft}</b> שניות</span>
       </div>
 
-      <div className={`target-arena ${flashBad ? 'flash-bad' : ''}`}>
+      <div ref={arenaRef} className={`target-arena ${flashBad ? 'flash-bad' : ''}`}>
         <div className="target-floor" aria-hidden="true" />
 
         {!started && (
-          <div className="target-start-overlay pop-in">
-            <div style={{ fontSize: 56 }} className="floaty">🎯</div>
-            <h3 style={{ color: '#FFF6E9', margin: 0, fontSize: 21, fontWeight: 900, lineHeight: 1.35 }}>{content.question}</h3>
-            <p style={{ color: 'rgba(255,246,233,.88)', margin: 0, fontWeight: 600 }}>פגעו רק במטרות הנכונות — היזהרו ממסיחים! 💨</p>
-            <button type="button" className="btn btn-coral btn-big" style={{ maxWidth: 320 }} onClick={start}>🎯 התחל — יש לכם {ROUND_S} שניות!</button>
+          <div className="target-start-overlay">
+            <span className="target-disc" aria-hidden="true" />
+            <h3>{content.question}</h3>
+            <p>מסתתרות כאן {content.correct.length} שאיפות אמיתיות.<br />פגיעה נכונה <bdi dir="ltr">+30</bdi>, מסיח <bdi dir="ltr">-20</bdi></p>
+            <button type="button" className="btn btn-coral btn-big" onClick={start}>התחל — יש לכם {ROUND_S} שניות</button>
           </div>
         )}
 
         {ended && noHits && (
           <div className="target-start-overlay pop-in" data-testid="target-nohits">
-            <div style={{ fontSize: 56 }}>⏰</div>
-            <h3 style={{ color: '#FFF6E9', margin: 0, fontSize: 24, fontWeight: 900 }}>נגמר הזמן — עוד לא פגעתם במטרה נכונה</h3>
-            <p style={{ color: 'rgba(255,246,233,.9)', margin: 0, fontWeight: 700 }}>הקישו רק על השאיפות האמיתיות, וזהרו מהמסיחים.</p>
-            <button type="button" className="btn btn-coral btn-big" style={{ maxWidth: 320 }} data-testid="target-retry" onClick={retry}>🔁 עוד ניסיון</button>
+            <h3>נגמר הזמן, ועוד לא פגעתם במטרה נכונה</h3>
+            <p>קראו את השלט שמתחת למטרה, והקישו רק על שאיפות אמיתיות.</p>
+            <button type="button" className="btn btn-coral btn-big" data-testid="target-retry" onClick={retry}><Icon name="refresh" size={20} /> עוד ניסיון</button>
           </div>
         )}
 
         {ended && !noHits && (
           <div className="target-start-overlay pop-in">
-            <div style={{ fontSize: 56 }}>⏰</div>
-            <h3 style={{ color: '#FFF6E9', margin: 0, fontSize: 26, fontWeight: 900 }}>נגמר הזמן!</h3>
-            <p style={{ color: 'rgba(255,246,233,.9)', margin: 0, fontWeight: 700 }}>פגעתם ב־{hits} מטרות נכונות! 🎯</p>
+            <h3>נגמר הזמן!</h3>
+            <p>{hits === 1 ? 'פגעתם במטרה נכונה אחת.' : `פגעתם ב־${hits} מטרות נכונות.`}</p>
           </div>
         )}
 
@@ -175,19 +210,22 @@ export function Player({ content, api }: StagePlayerProps<TargetShootingContent>
           <button
             key={item.id}
             type="button"
-            className={`target-item ${item.dir} ${item.hit ? 'is-hit' : ''}`}
-            style={{ top: `${item.topPct}%`, left: 0, animationDuration: `${item.duration}s`, animationTimingFunction: 'linear' }}
+            className={`target-item ${item.still === null ? item.dir : 'still'} ${item.hit ? (item.isCorrect ? 'is-hit' : 'is-hit is-miss') : ''}`}
+            style={item.still === null
+              ? { top: `${item.topPct}%`, left: 0, animationDuration: `${item.duration}s`, animationTimingFunction: 'linear' }
+              : { left: `${STILL_SPOTS[item.still][0]}%`, top: `${STILL_SPOTS[item.still][1]}%` }}
             onPointerDown={(e) => { e.preventDefault(); hitTarget(item); }}
-            onAnimationEnd={() => setTargets((cur) => cur.filter((t) => t.id !== item.id))}
+            onClick={() => hitTarget(item)}
+            onAnimationEnd={() => { if (item.still === null) setTargets((cur) => cur.filter((t) => t.id !== item.id)); }}
             aria-label={item.label}
           >
-            <span className="target-disc">🎯</span>
+            <span className="target-disc" />
             <span className="target-label">{item.label}</span>
           </button>
         ))}
       </div>
 
-      <p className="muted" style={{ textAlign: 'center', margin: 0 }}>💡 מטרה נכונה מזכה בנקודות, מטרה שגויה מורידה — חשבו מהר, פגעו מדויק!</p>
+      {started && !ended ? <div className="st-slot">{say ? <Msg kind={say.kind} n={say.n}>{say.text}</Msg> : <p className="muted">הקישו על מטרה כדי לירות.</p>}</div> : null}
     </div>
   );
 }
@@ -198,7 +236,7 @@ export function Editor({ content, onChange }: StageEditorProps<TargetShootingCon
       <TextField label="שאלה (מה שואלים על החלומות?)" value={content.question} onChange={(v) => onChange({ ...content, question: v })} />
       <StringListField label="תשובות נכונות — המטרות שצריך לפגוע בהן" values={content.correct} onChange={(v) => onChange({ ...content, correct: v })} />
       <StringListField label="תשובות שגויות — מסיחים" values={content.wrong} onChange={(v) => onChange({ ...content, wrong: v })} />
-      <p className="field-hint" style={{ fontSize: 13, color: 'var(--ink-soft)' }}>💡 כל תשובה עד 4 מילים — ככה היא נכנסת יפה על המטרה.</p>
+      <p className="field-hint" style={{ fontSize: 13, color: 'var(--ink-soft)' }}>כל תשובה עד 4 מילים — ככה היא נכנסת יפה על המטרה.</p>
     </div>
   );
 }

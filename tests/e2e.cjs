@@ -24,7 +24,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
   /* ============ director: drafts ============ */
   {
     const ctx = await ctxOf(b2d); const p = await open(ctx);
-    await p.getByText('במאי · יצירת משחק').click();
+    await p.locator('[data-testid=home-create]').click();
     await p.locator('[data-testid=name-input]').fill('בדיקת QA');
     await next(p);
     await p.locator('.selected-row').nth(1).getByRole('button', { name: 'הסרה' }).click();
@@ -32,8 +32,8 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     const d1 = await draftOf(p);
     check('[1] a 4-stage draft is written as a draft', !!d1 && d1.config.stageOrder.length === 4 && d1.config.celebrantName === 'בדיקת QA' && d1.step === 1);
     await p.reload(); await p.waitForSelector('.home-title');
-    check('[1] home offers to continue the draft after refresh', /ממשיכים מהמקום שבו עצרתם/.test(await body(p)));
-    await p.getByText('במאי · יצירת משחק').click();
+    check('[1] home offers to continue the draft after refresh', /הטיוטה שמורה, ממשיכים ממנה/.test(await body(p)));
+    await p.locator('[data-testid=home-create]').click();
     check('[1] the wizard reopens on the step where the creator stopped', /בחירת שלבים/.test(await p.locator('[data-testid=creator-title]').innerText()));
     check('[1] four stages and the custom name are still there', (await p.locator('.selected-row').count()) === 4);
     await p.getByRole('button', { name: '← הקודם' }).click();
@@ -63,7 +63,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
   {
     const ctx = await ctxOf(b2d, {}, () => { const o = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (String(k).startsWith('escapeme.')) throw new DOMException('q', 'QuotaExceededError'); return o.call(this, k, v); }; });
     const p = await open(ctx);
-    await p.getByText('במאי · יצירת משחק').click();
+    await p.locator('[data-testid=home-create]').click();
     await p.locator('[data-testid=name-input]').fill('מאיה'); await settle(p);
     check('[14] failed write: no "נשמר" indicator', !/נשמר/.test(await p.locator('.autosave-status').innerText()));
     check('[14] failed write: explanation + JSON backup action', /האחסון בדפדפן מלא/.test(await p.locator('[data-testid=storage-error]').innerText()) && (await p.locator('[data-testid=storage-error] button').count()) === 1);
@@ -74,7 +74,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
   let inroomPromptPreview = '';
   {
     const ctx = await ctxOf(b2d); const p = await open(ctx);
-    await p.getByText('במאי · יצירת משחק').click();
+    await p.locator('[data-testid=home-create]').click();
     await next(p, 3);
     await p.locator('[data-testid=content-values-card]').click();
     check('[8] an in-room stage is presented as in-room in the content editor', /חידה בחדר/.test(await p.locator('[data-testid=inroom-note-values-card]').innerText()));
@@ -143,14 +143,14 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     await p.getByRole('button', { name: /רמז/ }).click();
     for (const d of '111') await p.locator(`.inroom-key[data-key="${d}"]`).click();
     await p.waitForTimeout(600);
-    const hud1 = await p.locator('.hud').innerText();
+    const hud1 = await p.locator('.frame').innerText();
     await p.locator('[data-testid=back-to-house]').click();
     await p.waitForSelector('[data-testid=house-2d]');
     check('[11] leaving a stage returns to the house with the session intact', (await p.locator('[data-testid=inv-code-note]').count()) === 1);
     await p.locator('[data-testid=spot-values-card]').click();
     await p.waitForSelector('[data-testid=inroom-puzzle]');
     const hintBtn = await p.getByRole('button', { name: /רמז/ }).innerText();
-    const hud2 = await p.locator('.hud').innerText();
+    const hud2 = await p.locator('.frame').innerText();
     check('[9] used hint is still used after re-entering', /נותרו 1/.test(hintBtn) && (await p.locator('[data-testid=used-hints]').count()) === 1, hintBtn);
     check('[9] the mistake penalty is still there after re-entering', /-15/.test(hud1) && /-15/.test(hud2), hud2.replace(/\s+/g, ' '));
 
@@ -162,7 +162,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     await p.waitForTimeout(300);
     await p.reload(); await p.waitForSelector('.home-title');
     check('[12] home shows "continue" with the real progress after refresh', /המשך משחק/.test(await body(p)) && /הושלמו 1 מתוך 5/.test(await p.locator('[data-testid=home-play-sub]').innerText()));
-    await p.getByText('▶ המשך משחק').click();
+    await p.getByText('▶ המשך משחק').click(); await p.locator('[data-testid=resume-game]').waitFor();
     check('[12] the game offers Continue and Restart', (await p.locator('[data-testid=resume-game]').count()) === 1 && (await p.locator('[data-testid=restart-game]').count()) === 1);
     await p.locator('[data-testid=resume-game]').click();
     await p.waitForSelector('[data-testid=house-2d]');
@@ -181,7 +181,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     check('exit to the menu keeps the progress', /הושלמו 1 מתוך 5/.test(await p.locator('[data-testid=home-play-sub]').innerText()));
 
     // [13] a second game neither inherits progress nor overwrites the creator's draft
-    await p.getByText('במאי · יצירת משחק').click();
+    await p.locator('[data-testid=home-create]').click();
     await p.locator('[data-testid=name-input]').fill('הטיוטה שלי'); await settle(p);
     const draftBefore = JSON.stringify(await draftOf(p));
     const link = await p.evaluate(async () => {
@@ -191,9 +191,9 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     });
     const p2 = await open(ctx, link);
     const b2 = await body(p2);
-    check('[13] the linked game opens as "from a link" with no inherited progress', /משחק שקיבלתם בקישור/.test(b2) && /מאיה/.test(b2) && !/הושלמו/.test(b2));
+    check('[13] the linked game opens as "from a link" with no inherited progress', /הוזמנתם לחדר הבריחה של/.test(b2) && /מאיה/.test(b2) && !/הושלמו/.test(b2));
     check('[13] opening a link does not touch the draft', JSON.stringify(await draftOf(p2)) === draftBefore);
-    check('[13] link mode: the prominent director button is hidden', (await p2.getByText('במאי · יצירת משחק').count()) === 0);
+    check('[13] link mode: the prominent director button is hidden', (await p2.locator('[data-testid=home-create]').count()) === 0);
     await p2.locator('[data-testid=home-create-link]').click();
     check('[13] the director still edits the creator\'s own draft', (await p2.locator('[data-testid=name-input]').inputValue()) === 'הטיוטה שלי');
     check('no page errors (player)', p.errors.length + p2.errors.length === 0, p.errors[0] || p2.errors[0]);
@@ -259,7 +259,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     // a draft whose stored content is structurally broken must open (repaired), not crash
     await p.evaluate(async () => { const { DEMO_CONFIG } = await import('/src/demo.ts'); const c = JSON.parse(JSON.stringify(DEMO_CONFIG)); c.contents['life-order'] = {}; c.contents['compass-facts'] = { facts: 'x' }; localStorage.setItem('escapeme.draft.v2', JSON.stringify({ v: 2, config: c, step: 3, updatedAt: 1 })); });
     await p.reload(); await p.waitForSelector('.home-title');
-    await p.getByText('במאי · יצירת משחק').click();
+    await p.locator('[data-testid=home-create]').click();
     await p.locator('[data-testid=content-life-order]').click();
     check('a draft with broken stage content opens in the editor instead of crashing', (await p.locator('[data-testid=error-boundary]').count()) === 0 && p.errors.length === 0, p.errors[0]);
     await ctx.close();

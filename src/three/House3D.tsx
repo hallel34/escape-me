@@ -50,6 +50,7 @@ import phDrawerUrl from '../assets/models/ph-drawer.glb?url';
 import phSideTableUrl from '../assets/models/ph-side-table.glb?url';
 import phShelvesUrl from '../assets/models/ph-shelves.glb?url';
 import phMirrorUrl from '../assets/models/ph-mirror.glb?url';
+import { Icon } from '../ui/icons';
 import phDeskLampUrl from '../assets/models/ph-desk-lamp.glb?url';
 
 /* v8 baked lighting (optional): tools/bake produces src/assets/baked/arch.glb
@@ -1673,7 +1674,7 @@ export default function House3D(props: House3DProps) {
               bestScore = score;
               bestTarget = { kind: 'door', door: d };
               bestText = '✨ 🚪 הדלת';
-              bestBtn = d.latch || d.open01 > 0.5 ? '🖐️ סגירה' : '🖐️ פתיחה';
+              bestBtn = d.latch || d.open01 > 0.5 ? 'סגירה' : 'פתיחה';
             }
           }
         }
@@ -1686,7 +1687,7 @@ export default function House3D(props: House3DProps) {
             bestScore = score;
             bestTarget = { kind: 'stage', spot: spotProp };
             bestText = spotProp.done ? `✓ ${spotProp.emoji} ${spotProp.title} — הושלם` : `✨ ${spotProp.emoji} ${spotProp.title}`;
-            bestBtn = spotProp.done ? '🖐️ בדיקה' : '🖐️ למשימה';
+            bestBtn = spotProp.done ? 'בדיקה' : 'למשימה';
           }
         }
         for (const pk of p.pickups) {
@@ -1699,7 +1700,7 @@ export default function House3D(props: House3DProps) {
             bestTarget = { kind: 'pickup', pk };
             const hd = hotspotDef(pk.room, pk.hotspot);
             bestText = `✨ 🔍 ${hd.label}${pk.itemLabel ? ` · ${pk.itemLabel}` : ''}`;
-            bestBtn = '🖐️ חיפוש';
+            bestBtn = 'חיפוש';
           }
         }
         {
@@ -1710,7 +1711,7 @@ export default function House3D(props: House3DProps) {
             bestScore = dist;
             bestTarget = { kind: 'final' };
             bestText = p.finalLockedReason ? `✨ 🔒 ${ft.label}` : `✨ 🎁 ${ft.label}`;
-            bestBtn = '🖐️ פתיחה';
+            bestBtn = 'פתיחה';
           }
         }
         sel.cur = bestTarget;
@@ -1833,12 +1834,12 @@ export default function House3D(props: House3DProps) {
       <div className="house3d-top">
         <div className="house3d-toprow">
           {props.onExit ? (
-            <button type="button" className="house3d-exit" onClick={props.onExit} aria-label="יציאה">✕</button>
+            <button type="button" className="house3d-exit" onClick={props.onExit} aria-label="יציאה"><Icon name="close" size={20} /></button>
           ) : null}
-          <div className="house3d-goal" title={props.goal}>🎯 {props.goal}</div>
+          <div className="house3d-goal" title={props.goal}><Icon name="target" size={16} /> <span>{props.goal}</span></div>
           {props.soundButton}
           {props.onSwitch2D ? (
-            <button type="button" className="house3d-exit" data-testid="switch-2d" onClick={props.onSwitch2D} aria-label="מעבר לתצוגת רשימה פשוטה" title="תצוגת רשימה פשוטה">📋</button>
+            <button type="button" className="house3d-exit" data-testid="switch-2d" onClick={props.onSwitch2D} aria-label="מעבר לתצוגת רשימה פשוטה" title="תצוגת רשימה פשוטה"><Icon name="list" size={20} /></button>
           ) : null}
         </div>
         <div className="house3d-subrow">
@@ -1848,22 +1849,22 @@ export default function House3D(props: House3DProps) {
           <div className="house3d-chips">
             {props.spots.map((s) => (
               <span key={s.stageIndex} className={s.done ? 'house3d-chip done' : 'house3d-chip'} title={s.title}>
-                {s.done ? '✓' : s.stageIndex + 1} {s.emoji}
+                {s.done ? <Icon name="check" size={13} /> : s.stageIndex + 1} {s.emoji}
               </span>
             ))}
             <span className={props.finalLockedReason ? 'house3d-chip final-locked' : 'house3d-chip final-ready'}>
-              {props.finalLockedReason ? '🔒' : '🎁'}
+              <Icon name={props.finalLockedReason ? 'lock' : 'unlock'} size={15} />
             </span>
           </div>
         </div>
         {props.inventory ? (
           <div className="house3d-inv" data-testid="inventory-bar">
             {props.hudExtra}
-            <span className="house3d-inv-title">🎒</span>
+            <span className="house3d-inv-title"><Icon name="bag" size={18} /></span>
             {props.inventory.length === 0
               ? <span className="house3d-inv-empty">התיק ריק — חפשו פריטים בבית</span>
               : props.inventory.map((it) => (
-                <button key={it.id} type="button" className="house3d-inv-chip" data-testid={`inv-${it.id}`} onClick={() => props.onInspectItem?.(it.id)}>{it.emoji} {it.label} <span aria-hidden="true">👁</span></button>
+                <button key={it.id} type="button" className="house3d-inv-chip" data-testid={`inv-${it.id}`} onClick={() => props.onInspectItem?.(it.id)}>{it.emoji} {it.label} <Icon name="eye" size={15} /></button>
               ))}
           </div>
         ) : null}
@@ -1877,7 +1878,7 @@ export default function House3D(props: House3DProps) {
           ref={interactBtnRef}
           {...interactTap}
         >
-          🖐️ פעולה
+          פעולה
         </button>
       </div>
       {touchUi ? (
@@ -1885,17 +1886,17 @@ export default function House3D(props: House3DProps) {
           <div className="house3d-joy-knob" ref={joyKnobRef} />
         </div>
       ) : null}
-      {touchUi ? <div className="house3d-lookhint">גררו על המסך כדי להסתכל מסביב 👆</div> : null}
+      {touchUi ? <div className="house3d-lookhint">גררו על המסך כדי להסתכל מסביב</div> : null}
       <div className="house3d-help">⌨️ WASD / חצים לתנועה · 🖱️ גרירה למבט · לחיצה כפולה לנעילת מצביע · E לפעולה · Shift לריצה</div>
       <div className="house3d-toast" ref={toastRef} role="status" />
       {ctxLost ? (
         <div className="house3d-loading" data-testid="house-ctxlost" role="status">
-          <div className="house3d-loading-card">🔄 מחדשים את התצוגה…</div>
+          <div className="house3d-loading-card">מחדשים את התצוגה…</div>
         </div>
       ) : null}
       {loading ? (
         <div className="house3d-loading">
-          <div className="house3d-loading-card">🏠 טוען את הבית…</div>
+          <div className="house3d-loading-card">טוענים את הבית…</div>
         </div>
       ) : null}
     </div>

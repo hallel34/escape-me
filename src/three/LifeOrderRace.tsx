@@ -1,3 +1,4 @@
+import { Icon } from '../ui/icons';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { LifeOrderContent, StagePlayerProps } from '../types';
@@ -1183,7 +1184,7 @@ export default function LifeOrderRace({ content, celebrantName, api, onSimpleMod
 
       <div className="card" style={{ padding: 14 }}>
         <div className="life-progress race-head">
-          <span className="chip chip-teal">🏁 המסלול של {celebrantName}</span>
+          <span className="chip chip-teal">המסלול של {celebrantName}</span>
           <span style={{ fontWeight: 800, fontSize: 14 }}>
             תחנה {Math.min(hudDone + 1, total)} מתוך {total}
           </span>
@@ -1193,7 +1194,7 @@ export default function LifeOrderRace({ content, celebrantName, api, onSimpleMod
             </button>
           )}
           <button type="button" className="race-mute" onClick={toggleMute} aria-label={muted ? 'בטל השתקה' : 'השתק'}>
-            {muted ? '🔇' : '🔊'}
+            <Icon name={muted ? 'mute' : 'sound'} size={20} />
           </button>
         </div>
         <div style={{ height: 8 }} />
@@ -1214,12 +1215,12 @@ export default function LifeOrderRace({ content, celebrantName, api, onSimpleMod
         >
           {phaseUi === 'ready' && (
             <div className="race-overlay">
-              <div className="race-overlay-title">🏁 מירוץ החיים של {celebrantName}</div>
+              <div className="race-overlay-title">מירוץ החיים של {celebrantName}</div>
               <p className="race-overlay-text">
                 נהגו במכונית ועברו בכל פעם בשער של התחנה שקרתה <strong>הבאה</strong> בחייה — מהמוקדמת למאוחרת.
                 גרירה, חצים או הטיית הטלפון כדי לנהוג. המכונית מחכה עד שתיגעו במסך. קשה לכם? יש גם ״מצב פשוט״ בהקשה.
               </p>
-              <button type="button" className="btn btn-coral btn-big" onClick={startRace}>התחל מירוץ 🚗</button>
+              <button type="button" className="btn btn-coral btn-big" onClick={startRace}>התחל מירוץ</button>
             </div>
           )}
           {phaseUi === 'armed' && (
@@ -1235,10 +1236,10 @@ export default function LifeOrderRace({ content, celebrantName, api, onSimpleMod
             <div className="race-finish-pop pop-in">
               <div style={{ fontSize: 46 }}>🏁🎉</div>
               <div className="race-finish-title">הגענו ליעד — בת המצווה!</div>
-              <div className="race-finish-sub">עברתם בכל התחנות לפי הסדר 🚗💨</div>
+              <div className="race-finish-sub">עברתם בכל התחנות לפי הסדר</div>
             </div>
           )}
-          <div className="race-speed" aria-hidden="true">🚗 {hudSpeed} קמ״ש</div>
+          <div className="race-speed" aria-hidden="true">{hudSpeed} קמ״ש</div>
         </div>
 
         <p className="muted race-footnote" style={{ margin: '10px 0 0' }}>

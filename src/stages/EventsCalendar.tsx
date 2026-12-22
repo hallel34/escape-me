@@ -2,19 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { StagePlayerProps, StageEditorProps, EventsCalendarContent } from '../types';
 import { StringListField } from '../components/ui';
+import { Icon } from '../ui/icons';
+import { Msg } from './Msg';
+import './stages.css';
 import './events-calendar.css';
 
 interface NoteItem { text: string; isTrue: boolean; rot: number; bg: string; }
 
 const ROTS = [-2.1, 1.6, -1.2, 2.2, -1.7, 1.3, -2.4, 1.9, -1.4, 2.0];
-const BGS = [
-  'linear-gradient(180deg, #FFECB0, #FFE9A8)',
-  'linear-gradient(180deg, #FFD9CE, #FFC4B2)',
-  'linear-gradient(180deg, #CDEFFF, #AEE3FA)',
-  'linear-gradient(180deg, #DFF5D2, #C6EDB6)',
-  'linear-gradient(180deg, #F3E2FF, #E4C8FA)',
-  'linear-gradient(180deg, #FFE3F1, #FFC9E0)',
-];
+/* one stationery set: cream, straw and pale kraft */
+const BGS = ['#FFF6DC', '#F8E7B8', '#FBEFD2', '#F3DDB0'];
 
 function shuffle<T>(arr: T[]): T[] {
   const a = [...arr];
@@ -39,6 +36,8 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<EventsC
   const [locked, setLocked] = useState<Set<string>>(new Set());
   const [shakeIds, setShakeIds] = useState<Set<string>>(new Set());
   const [wiggleId, setWiggleId] = useState<string | null>(null);
+  /** already checked and found untrue: only marked, still selectable (the rules did not change) */
+  const [wrongOnes, setWrongOnes] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState<{ text: string; kind: 'good' | 'bad' } | null>(null);
   const [done, setDone] = useState(false);
 
@@ -64,7 +63,7 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<EventsC
     }
     if (selected.size >= needed) {
       setWiggleId(note.text);
-      later(() => setWiggleId(null), 450);
+      later(() => setWiggleId(null), 1800);
       return;
     }
     const next = new Set(selected);
@@ -74,6 +73,7 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<EventsC
 
   const onConfirm = () => {
     if (done || selected.size !== needed) return;
+    setWiggleId(null);
     const picks = notes.filter((n) => selected.has(n.text));
     const wrong = picks.filter((n) => !n.isTrue);
     const right = picks.filter((n) => n.isTrue);
@@ -83,10 +83,14 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<EventsC
       api.feedback('bad');
       setShakeIds(new Set(wrong.map((n) => n.text)));
       later(() => setShakeIds(new Set()), 500);
-      setMessage({ text: `❌ ${wrong.length} בחירות אינן נכונות — הן ירדו מהלוח, נסו שוב!`, kind: 'bad' });
+      setWrongOnes((prev) => new Set([...prev, ...wrong.map((n) => n.text)]));
+      setMessage({
+        kind: 'bad',
+        text: `${right.length === 0 ? '' : right.length === 1 ? 'אירוע אחד נכון וננעל. ' : `${right.length} אירועים נכונים וננעלו. `}${wrong.length === 1 ? 'אחד שבחרתם לא קרה באמת, וסימנו אותו.' : `${wrong.length} שבחרתם לא קרו באמת, וסימנו אותם.`} בחרו במקומם משהו שנשמע מתאים לסיפור שלה.`,
+      });
     } else if (right.length > 0) {
       api.feedback('good');
-      setMessage({ text: '🎯 כל הבחירות נכונות!', kind: 'good' });
+      setMessage({ text: 'כל הבחירות נכונות!', kind: 'good' });
     }
 
     const nextLocked = new Set(locked);
@@ -96,52 +100,45 @@ export function Player({ content, celebrantName, api }: StagePlayerProps<EventsC
 
     if (nextLocked.size >= totalTrue) {
       setDone(true);
-      setMessage({ text: '🎉 כל האירועים האמיתיים נמצאו!', kind: 'good' });
       later(finishOnce, 800);
     }
   };
 
   return (
-    <div className="card pop-in">
-      <div className="note" style={{ marginBottom: 14 }}>{content.instructions}</div>
+    <div className="st">
+      <div className="note">{content.instructions}</div>
 
-      <div className="ec-board">
-        <div className="ec-board-head">📅 לוח האירועים של {celebrantName}</div>
-        <div className="ec-grid">
-          {notes.map((note) => {
-            const isLocked = locked.has(note.text);
-            const isSelected = selected.has(note.text);
-            const cls = `note ec-note${isSelected ? ' selected' : ''}${isLocked ? ' locked pop-in' : ''}${shakeIds.has(note.text) ? ' shake' : ''}${wiggleId === note.text ? ' wiggle' : ''}`;
-            return (
-              <button
-                type="button"
-                key={note.text}
-                className={cls}
-                style={{ '--rot': `${note.rot}deg`, background: note.bg } as CSSProperties}
-                onClick={() => onNoteTap(note)}
-              >
-                {isSelected ? <span className="ec-pin">📌</span> : null}
-                {note.text}
-                {isLocked ? <span className="ec-check">✓</span> : null}
-              </button>
-            );
-          })}
-        </div>
+      <div className="ec-board" role="group" aria-label={`לוח האירועים של ${celebrantName}`}>
+        {notes.map((note) => {
+          const isLocked = locked.has(note.text);
+          const isSelected = selected.has(note.text);
+          const was = !isLocked && !isSelected && wrongOnes.has(note.text);
+          return (
+            <button
+              type="button"
+              key={note.text}
+              aria-pressed={isSelected || isLocked}
+              className={`ec-note${isSelected ? ' selected' : ''}${isLocked ? ' locked' : ''}${was ? ' was-wrong' : ''}${shakeIds.has(note.text) ? ' shake' : ''}${wiggleId === note.text ? ' wiggle' : ''}`}
+              style={{ '--rot': `${note.rot}deg`, '--bg-note': note.bg } as CSSProperties}
+              onClick={() => onNoteTap(note)}
+            >
+              <span className="ec-pin" aria-hidden="true" />
+              <span>{note.text}</span>
+              {isLocked ? <small><Icon name="check" size={15} /> קרה באמת</small> : was ? <small>לא קרה</small> : null}
+            </button>
+          );
+        })}
       </div>
 
       {done ? (
-        <div className="ec-success pop-in">🎉 מדהים! הלוח מלא רק באירועים אמיתיים!</div>
+        <div className="st-win ec-success pop-in"><Icon name="check" /><h3>כל האירועים האמיתיים נמצאו!</h3></div>
       ) : (
         <>
-          <p className="ec-counter">
-            {needed > 0
-              ? <>נבחרו <span className="gold-text" style={{ fontSize: 19 }}>{selected.size}</span> מתוך {needed} אירועים שצריך למצוא עכשיו · ננעלו {locked.size} מתוך {totalTrue} ✓</>
-              : 'כל האירועים נמצאו!'}
-          </p>
-          <button type="button" className="btn btn-teal btn-big" disabled={selected.size !== needed} onClick={onConfirm}>
-            אישור ✔
-          </button>
-          {message ? <div className={`ec-msg ${message.kind} pop-in`}>{message.text}</div> : null}
+          {message ? <Msg kind={message.kind} n={wrongOnes.size + locked.size}>{message.text}</Msg> : null}
+          <div className="ec-foot">
+            <p className="ec-counter" role="status">{wiggleId !== null ? `אפשר לבחור ${needed}. בטלו אחד כדי להחליף.` : <>נבחרו <b>{selected.size}</b> מתוך {needed}{locked.size > 0 ? ` · ${locked.size} כבר נכונים` : ''}</>}</p>
+            <button type="button" className="btn btn-coral btn-big" disabled={selected.size !== needed} onClick={onConfirm}>בדיקת הבחירה</button>
+          </div>
         </>
       )}
     </div>

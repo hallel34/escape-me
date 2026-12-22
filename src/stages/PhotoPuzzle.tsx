@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { StagePlayerProps, StageEditorProps, PhotoPuzzleContent } from '../types';
 import { TextField } from '../components/ui';
 import { compressImageFile, compressImageSource, needsCompression } from '../lib/image';
+import { Icon } from '../ui/icons';
+import { Msg } from './Msg';
+import './stages.css';
 import './photo-puzzle.css';
 
 /* ---------- color helpers ---------- */
@@ -124,6 +127,8 @@ export function Player({ content, api }: StagePlayerProps<PhotoPuzzleContent>) {
   const [selected, setSelected] = useState<number | null>(null);
   const [moves, setMoves] = useState(0);
   const [showOriginal, setShowOriginal] = useState(false);
+  /** press and hold = peek until release; a short tap = keep it open until the next tap */
+  const peekRef = useRef<{ was: boolean; at: number } | null>(null);
   const [solvedPuzzle, setSolvedPuzzle] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -136,7 +141,8 @@ export function Player({ content, api }: StagePlayerProps<PhotoPuzzleContent>) {
   };
   useEffect(() => {
     const timers = timersRef.current;
-    return () => { stopStream(); timers.forEach((t) => window.clearTimeout(t)); };
+    aliveRef.current = true;
+    return () => { aliveRef.current = false; stopStream(); timers.forEach((t) => window.clearTimeout(t)); };
   }, []);
   const later = (fn: () => void, ms: number) => { const id = window.setTimeout(fn, ms); timersRef.current.push(id); };
 
@@ -155,12 +161,12 @@ export function Player({ content, api }: StagePlayerProps<PhotoPuzzleContent>) {
         rewardedRef.current = true;
         api.addPoints(40);
         api.feedback('good');
-        setFeedbackMsg('🎨 צבע נכון!');
+        setFeedbackMsg('צבע נכון! פותחים את הפאזל…');
         setPhase('idle');
         later(goPuzzle, 800);
       } else {
         setPhase('miss');
-        setFeedbackMsg(`הצבע שצילמתם קרוב ל־${hueName(sampled.hue)}, חפשו ${content.targetColorName} 🎯`);
+        setFeedbackMsg(`הצבע שצילמתם קרוב ל־${hueName(sampled.hue)}, חפשו ${content.targetColorName}. התקרבו כך שהצבע ימלא את כל התמונה. אין קנס, אפשר לנסות שוב.`);
       }
     } catch {
       setPhase('error');
@@ -168,11 +174,14 @@ export function Player({ content, api }: StagePlayerProps<PhotoPuzzleContent>) {
     }
   };
 
+  const aliveRef = useRef(true);
+
   const openCamera = async () => {
     setFeedbackMsg('');
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('unavailable');
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      if (!aliveRef.current) { stream.getTracks().forEach((t) => t.stop()); return; } // the player left while the permission dialog was open
       streamRef.current = stream;
       setPhase('cam');
       requestAnimationFrame(() => {
@@ -236,144 +245,117 @@ export function Player({ content, api }: StagePlayerProps<PhotoPuzzleContent>) {
     }
   };
 
+  const inPlace = perm.filter((v, i) => v === i).length;
+
   return (
-    <div className="photo-wrap">
+    <div className="st photo-wrap">
       <div className="note">{content.instructions}</div>
 
       {step === 'color' && (
-        <div className="card pop-in">
-          <h3 className="section-title" style={{ textAlign: 'center' }}>📸 משימת צבע</h3>
-          <p style={{ textAlign: 'center', fontWeight: 700, margin: '0 0 14px' }}>
-            מצאו מסביבכם משהו בצבע <span style={{ color: content.targetColor }}>{content.targetColorName}</span> וצלמו אותו!
-          </p>
-          <div className="photo-swatch-big floaty" style={{ background: content.targetColor }} aria-label={content.targetColorName} />
-          <p style={{ textAlign: 'center', margin: '10px 0 16px' }}><span className="chip chip-mustard">{content.targetColorName}</span></p>
+        <>
+          <div className="panel photo-task">
+            <div className="photo-swatch-big" style={{ background: content.targetColor }} aria-hidden="true" />
+            <div>
+              <h3>משימת צבע</h3>
+              <p>מצאו סביבכם משהו בצבע <b>{content.targetColorName}</b> וצלמו אותו. כך נפתח הפאזל.</p>
+            </div>
+          </div>
+
+          {feedbackMsg && (
+            <Msg kind={phase === 'miss' || phase === 'error' ? 'bad' : 'good'}>
+              {feedbackMsg}
+              {phase === 'miss' && sampledHex && (
+                <span className="photo-swatch-row">
+                  <span><i className="photo-swatch" style={{ background: sampledHex }} /> צילמתם</span>
+                  <span><i className="photo-swatch" style={{ background: content.targetColor }} /> מחפשים</span>
+                </span>
+              )}
+            </Msg>
+          )}
 
           {phase === 'cam' ? (
-            <div className="pop-in">
+            <div className="photo-actions pop-in">
               <video ref={videoRef} className="photo-cam-video" autoPlay playsInline muted />
-              <div style={{ height: 12 }} />
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button type="button" className="btn btn-coral" style={{ flex: 1 }} onClick={capture}>📸 צלם!</button>
-                <button type="button" className="btn btn-ghost" style={{ color: 'var(--wood-dark)', boxShadow: 'inset 0 0 0 2px var(--wood)' }} onClick={() => { stopStream(); setPhase('idle'); }}>ביטול</button>
-              </div>
+              <button type="button" className="btn btn-coral btn-big" onClick={capture}><Icon name="camera" /> צילום</button>
+              <button type="button" className="btn btn-ghost" onClick={() => { stopStream(); setPhase('idle'); }}>ביטול</button>
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <label
-                className="btn btn-teal btn-big"
-                style={{ cursor: phase === 'checking' ? 'wait' : 'pointer', opacity: phase === 'checking' ? 0.65 : 1 }}
-                data-testid="photo-camera-btn"
-              >
-                {phase === 'checking' ? '⏳ בודקים צבע…' : '📷 צלם'}
+            <div className="photo-actions">
+              <label className="btn btn-coral btn-big" style={phase === 'checking' ? { cursor: 'wait', opacity: 0.7 } : undefined} data-testid="photo-camera-btn">
+                <Icon name="camera" /> {phase === 'checking' ? 'בודקים את הצבע…' : 'צילום במצלמה'}
                 <input
                   type="file"
                   accept="image/*"
                   capture="environment"
                   data-testid="photo-camera-input"
-                  style={{ display: 'none' }}
+                  className="photo-file-input"
                   onChange={(e) => { onFile(e.target.files?.[0] ?? null); e.target.value = ''; }}
                 />
               </label>
-              <label className="photo-file-btn" data-testid="photo-gallery-btn">
-                🖼️ העלאה מהגלריה
+              <label className="btn btn-teal" data-testid="photo-gallery-btn">
+                תמונה מהגלריה
                 <input
                   type="file"
                   accept="image/*"
                   data-testid="photo-gallery-input"
-                  style={{ display: 'none' }}
+                  className="photo-file-input"
                   onChange={(e) => { onFile(e.target.files?.[0] ?? null); e.target.value = ''; }}
                 />
               </label>
               {liveCamAvailable && (
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  style={{ color: 'var(--wood-dark)', boxShadow: 'inset 0 0 0 2px var(--wood)' }}
-                  onClick={() => { void openCamera(); }}
-                  disabled={phase === 'checking'}
-                >
-                  📹 או צלמו בשידור חי
-                </button>
+                <button type="button" className="btn btn-ghost" onClick={() => { void openCamera(); }} disabled={phase === 'checking'}>צילום חי מתוך המשחק</button>
               )}
+              <button type="button" className="photo-skip" onClick={goPuzzle}>לדלג על הצילום, ישר לפאזל</button>
             </div>
           )}
-
-          {feedbackMsg && (
-            <div className={`hint-bubble pop-in`} style={{ marginTop: 14, textAlign: 'center' }}>
-              <div style={{ fontWeight: 800 }}>{feedbackMsg}</div>
-              {(phase === 'miss') && sampledHex && (
-                <div className="photo-swatch-row" style={{ marginTop: 12 }}>
-                  <div><div className="photo-swatch" style={{ background: sampledHex }} /><div className="photo-swatch-label">מה שצילמתם</div></div>
-                  <span style={{ fontSize: 22 }}>➡️</span>
-                  <div><div className="photo-swatch" style={{ background: content.targetColor }} /><div className="photo-swatch-label">מחפשים: {content.targetColorName}</div></div>
-                </div>
-              )}
-              {phase === 'miss' && <p className="muted" style={{ margin: '8px 0 0' }}>אין קנס — פשוט נסו שוב! 📷</p>}
-            </div>
-          )}
-          {phase === 'error' && !feedbackMsg && null}
-
-          <div style={{ textAlign: 'center', marginTop: 10 }}>
-            <button type="button" className="photo-skip" onClick={goPuzzle}>דלג על הצילום ← לפאזל</button>
-          </div>
-        </div>
+        </>
       )}
 
-      {step === 'puzzle' && (
-        <div className="card pop-in">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-            <span className="chip chip-teal">🧩 מהלכים: {moves}</span>
+      {step === 'puzzle' && !solvedPuzzle && (
+        <>
+          <div className="st-bar">
+            <span>במקום <b>{inPlace}</b> מתוך 9</span>
+            <span>מהלכים <b>{moves}</b></span>
             <button
               type="button"
-              className={`btn ${showOriginal ? 'btn-green' : 'btn-mustard'}`}
-              style={{ padding: '8px 14px', fontSize: 14.5 }}
-              onPointerDown={() => setShowOriginal(true)}
-              onPointerUp={() => setShowOriginal(false)}
-              onPointerLeave={() => setShowOriginal(false)}
-              onClick={() => setShowOriginal((v) => !v)}
-            >👁 הצג מקור (לחיצה / החזקה)</button>
+              className="btn btn-ghost photo-peek"
+              aria-pressed={showOriginal}
+              onPointerDown={() => { peekRef.current = { was: showOriginal, at: Date.now() }; setShowOriginal(true); }}
+              onPointerLeave={() => { if (peekRef.current) { peekRef.current = null; setShowOriginal(false); } }}
+              onClick={() => { const k = peekRef.current; peekRef.current = null; setShowOriginal(k ? !k.was && Date.now() - k.at < 350 : (v) => !v); }}
+            ><Icon name="eye" size={19} /> {showOriginal ? 'סגירה' : 'הצג מקור'}</button>
           </div>
-
-          {showOriginal && (
-            <div className="pop-in" style={{ marginBottom: 12 }}>
-              <img className="photo-original" src={content.imageUrl} alt={content.caption} />
-              <p className="muted" style={{ textAlign: 'center', margin: '6px 0 0' }}>ככה התמונה צריכה להיראות ✨</p>
+          <div className="photo-board">
+            <div className="photo-grid" role="group" aria-label="פאזל תמונה">
+              {perm.map((tileIdx, pos) => (
+                <button
+                  key={pos}
+                  type="button"
+                  aria-label={`חתיכה ${pos + 1}`}
+                  aria-pressed={selected === pos}
+                  className={`photo-tile ${selected === pos ? 'is-selected' : ''} ${tileIdx === pos ? 'is-correct-pos' : ''}`}
+                  style={{
+                    backgroundImage: `url("${content.imageUrl}")`,
+                    backgroundSize: '300% 300%',
+                    backgroundPosition: `${(tileIdx % 3) * 50}% ${Math.floor(tileIdx / 3) * 50}%`,
+                  }}
+                  onClick={() => tapTile(pos)}
+                />
+              ))}
             </div>
-          )}
+            {showOriginal && <img className="photo-original photo-over" src={content.imageUrl} alt={content.caption} />}
+          </div>
+          <p className="muted photo-tip" role="status">
+            {selected === null ? 'הקישו על שתי חתיכות כדי להחליף ביניהן. חתיכה במקום מקבלת מסגרת ירוקה.' : 'ועכשיו החתיכה השנייה.'}
+          </p>
+        </>
+      )}
 
-          {solvedPuzzle ? (
-            <div style={{ textAlign: 'center', padding: '8px 0' }} className="pop-in">
-              <img className="photo-original" src={content.imageUrl} alt={content.caption} />
-              <div style={{ fontSize: 44, marginTop: 10 }}>🎉🧩🎉</div>
-              <h3 className="section-title">הפאזל הושלם ב־{moves} מהלכים!</h3>
-              <p style={{ fontWeight: 700 }}>{content.caption}</p>
-            </div>
-          ) : (
-            <>
-              <div className="photo-grid" role="group" aria-label="פאזל תמונה">
-                {perm.map((tileIdx, pos) => (
-                  <button
-                    key={pos}
-                    type="button"
-                    aria-label={`חתיכה ${pos + 1}`}
-                    className={`photo-tile ${selected === pos ? 'is-selected' : ''} ${tileIdx === pos ? 'is-correct-pos' : ''}`}
-                    style={{
-                      backgroundImage: `url("${content.imageUrl}")`,
-                      backgroundSize: '300% 300%',
-                      backgroundPosition: `${(tileIdx % 3) * 50}% ${Math.floor(tileIdx / 3) * 50}%`,
-                    }}
-                    onClick={() => tapTile(pos)}
-                  />
-                ))}
-              </div>
-              <p className="muted" style={{ textAlign: 'center', margin: '12px 0 0' }}>
-                {selected === null ? 'הקישו על חתיכה, ואז על חתיכה אחרת כדי להחליף ביניהן 🔀' : 'עכשיו הקישו על החתיכה השנייה להחלפה ✨'}
-              </p>
-              <hr className="divider" />
-              <p style={{ textAlign: 'center', fontWeight: 700, margin: 0 }}>🖼️ {content.caption}</p>
-            </>
-          )}
+      {solvedPuzzle && (
+        <div className="st-win photo-win pop-in">
+          <img className="photo-original" src={content.imageUrl} alt={content.caption} />
+          <h3>הפאזל הושלם ב־{moves} מהלכים!</h3>
+          <p>{content.caption}</p>
         </div>
       )}
     </div>
@@ -404,15 +386,15 @@ export function Editor({ content, onChange }: StageEditorProps<PhotoPuzzleConten
       <TextField label="קישור לתמונה" value={content.imageUrl} onChange={(v) => onChange({ ...content, imageUrl: v })} />
       <div className="field">
         <label>העלאת תמונה מהמכשיר (תוקטן ותידחס אוטומטית ל־600×450)</label>
-        <label className="photo-file-btn" style={{ alignSelf: 'flex-start' }}>
-          📤 בחרו תמונה להעלאה
+        <label className="btn btn-teal" style={{ alignSelf: 'flex-start' }}>
+          בחרו תמונה להעלאה
           <input type="file" accept="image/*" data-testid="photo-upload-input" style={{ display: 'none' }} onChange={(e) => { onUpload(e.target.files?.[0] ?? null); e.target.value = ''; }} />
         </label>
         {status ? <p className="muted" data-testid="photo-upload-status" role="status" style={{ fontWeight: 700, color: status.kind === 'err' ? 'var(--coral-dark)' : undefined }}>{status.text}</p> : null}
         {heavy ? (
           <p className="muted" style={{ fontWeight: 700, color: 'var(--coral-dark)' }}>
             התמונה השמורה כבדה מדי לקישור שיתוף.{' '}
-            <button type="button" className="btn btn-ghost" style={{ padding: '4px 10px', fontSize: 14 }} onClick={() => {
+            <button type="button" className="btn btn-ghost" style={{ fontSize: 15 }} onClick={() => {
               setStatus({ kind: 'busy', text: 'דוחס…' });
               compressImageSource(content.imageUrl).then((r) => { onChange({ ...content, imageUrl: r.dataUrl }); setStatus({ kind: 'ok', text: `נדחסה ל־${Math.max(1, Math.round(r.bytes / 1024))}KB ✓` }); })
                 .catch(() => setStatus({ kind: 'err', text: 'הדחיסה נכשלה — העלו את התמונה מחדש.' }));

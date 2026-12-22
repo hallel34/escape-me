@@ -19,6 +19,9 @@ import { isWebGLAvailable } from '../lib/webgl';
 import { tapProps } from '../lib/tap';
 import { resetHousePose } from '../three/housePose';
 import '../world/world-ui.css';
+import { finishRun } from '../meta/profile';
+import { RewardPanel } from '../meta/Reward';
+import '../rooms/rooms.css';
 import type { LeagueEntry, Power, ShowState } from '../show/engine';
 import { BOOST_POINTS, COINS, HINT_COINS, STREAK_EVERY, STREAK_POINTS, addToLeague, applyPower, cleanName, loadLeague, makeEntry, newShow, purse, readShow, removeFromLeague, starsFor, tally, tierFor } from '../show/engine';
 import { BoxPick, Duel, Finale, LeagueScreen, PlayerCard, PopLayer, RivalBanner, RulesCard, StageStars, StatusStrip, TitleCard, starsReason } from '../show/parts';
@@ -100,6 +103,8 @@ export default function Player({ config, onBack, openLeague = false, challengerI
   const pickRival = useCallback((l: LeagueEntry[]) => l.find((e) => e.id === challengerId) ?? l[0] ?? null, [challengerId]);
   const [rival, setRival] = useState<LeagueEntry | null>(() => pickRival(league));
   const [myEntry, setMyEntry] = useState<LeagueEntry | null>(null);
+  /** v13: what this finished game gave to the player's own journey (only right after finishing) */
+  const [reward, setReward] = useState<ReturnType<typeof finishRun> | null>(null);
   const [boxFor, setBoxFor] = useState<StageType | null>(null);
   const [liveStreak, setLiveStreak] = useState(0);
   const [pop, setPop] = useState<Pop | null>(null);
@@ -273,13 +278,14 @@ export default function Player({ config, onBack, openLeague = false, challengerI
     });
     const l = addToLeague(lid, [entry]);
     patchShow({ outcome: { entry, tally: t } });
+    setReward(finishRun({ type: 'game', runId: `game-${entry.id}`, game: lid, title: `המשחק של ${displayName(config.celebrantName) || config.celebrantName}`, stars: t.stars, max: t.maxStars, seconds: t.seconds, at: finalAtRef.current }));
     setMyEntry(entry); setLeague(l.league);
     if (!l.saved) setNotice('💾 הדפדפן חוסם שמירה, ולכן התוצאה לא תישאר בטבלה אחרי סגירת הדף.');
     const fire = (x: number, delay: number) => window.setTimeout(() => {
       if (calmMotion()) return; try { void confetti({ disableForReducedMotion: true, particleCount: 90, spread: 75, origin: { x, y: 0.6 } }); } catch { /* ignore */ }
     }, delay);
     fire(0.3, 0); fire(0.7, 250); fire(0.5, 500);
-  }, [phase, releaseSession, lid, config.stageOrder, rival, patchShow]);
+  }, [phase, releaseSession, lid, config.stageOrder, config.celebrantName, rival, patchShow]);
 
   const resetStage = useCallback(() => {
     pointsRef.current = 0; penaltyRef.current = 0; hintsRef.current = 0; elapsedRef.current = 0; finishedRef.current = false;
@@ -495,7 +501,7 @@ export default function Player({ config, onBack, openLeague = false, challengerI
   const boxButton = pendingBox ? <button type="button" className="house3d-inv-chip sh-pill sh-boxchip" data-testid="pending-box" onClick={() => { setBoxFor(pendingBox); setPhase('box'); }}>🎁 קופסה מחכה לכם</button> : null;
 
   if (phase === 'box' && boxFor) {
-    return <div className="sh-screen screen-enter">{boxPick(boxFor)}<button type="button" className="btn btn-teal btn-big" onClick={() => setPhase('house')}>חזרה לבית</button></div>;
+    return <div className="sh-screen screen-enter">{boxPick(boxFor)}<button type="button" className="btn btn-coral btn-big" onClick={() => setPhase('house')}>חזרה לבית</button></div>;
   }
 
   if (phase === 'league') {
@@ -684,10 +690,10 @@ export default function Player({ config, onBack, openLeague = false, challengerI
           {allStagesDone ? (
             <>
               <p style={{ fontWeight: 800 }}>כל השלבים הושלמו! עכשיו אל {world.finalTarget.label} ב{roomLabel(world.finalTarget.room)}…</p>
-              <button type="button" className="btn btn-teal btn-big" onClick={() => setPhase('house')}>חזרה לבית — אל היעד הסופי</button>
+              <button type="button" className="btn btn-coral btn-big" onClick={() => setPhase('house')}>חזרה לבית — אל היעד הסופי</button>
             </>
           ) : (
-            <button type="button" className="btn btn-teal btn-big" onClick={() => setPhase('house')}>חזרה לבית</button>
+            <button type="button" className="btn btn-coral btn-big" onClick={() => setPhase('house')}>חזרה לבית</button>
           )}
         </div>
         {noticeEl}
@@ -702,6 +708,7 @@ export default function Player({ config, onBack, openLeague = false, challengerI
     <div className="screen-enter final-screen">
       <ScreenTitle title="פתחתם את היעד הסופי!" subtitle={`סיימתם את תיבת הבריחה של ${celeb}`} />
       {myEntry ? <Finale config={config} gid={lid} celebrant={leagueName} tally={finalTally} me={myEntry} league={league} opened={!!show.chest} onOpened={() => patchShow({ chest: true })} onLeague={() => { setPhase('league'); window.scrollTo(0, 0); }} onNext={nextPlayer} /> : null}
+      {reward && show.chest ? <RewardPanel {...reward} /> : null}
       <div className="panel" style={{ textAlign: 'center' }}>
         <p style={{ fontWeight: 800, fontSize: 19 }}>פתחתם את: {world.finalTarget.label} — כל הכבוד!</p>
         <p className="muted" style={{ margin: 0 }}>נקודות מהשלבים (לפני בונוסים)</p>

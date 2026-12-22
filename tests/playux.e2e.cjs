@@ -21,7 +21,9 @@ const ORANGE = path.join(__dirname, 'independent', 'orange-fixture.png');
   const body = async () => (await p.locator('body').innerText()).replace(/\s+/g, ' ');
   const house = () => p.waitForSelector('[data-testid=house-2d]');
   const spot = (t) => p.locator(`[data-testid=spot-${t}]`);
-  const hud = () => p.locator('.hud').innerText().then((t) => t.replace(/\s+/g, ' '));
+  // the frame has a sticky bar (.hud) and, outside it, the stage / mistakes chips; the completed count is the label of the dots
+  const hud = () => p.locator('.hud, [data-testid=hud-stage], [data-testid=hud-mistakes]').allInnerTexts().then((t) => t.join(' ').replace(/\s+/g, ' '));
+  const hudDone = () => p.locator('.hud .frame-dots').getAttribute('aria-label');
   const backHome = async () => { await p.getByRole('button', { name: /חזרה לבית/ }).click(); await house(); };
   const realClick = async (loc) => {
     await loc.evaluate((el) => el.scrollIntoView({ block: 'center' }));
@@ -37,7 +39,8 @@ const ORANGE = path.join(__dirname, 'independent', 'orange-fixture.png');
     const demo = await p.evaluate(async () => { const m = await import('/src/demo.ts'); return JSON.parse(JSON.stringify(m.DEMO_CONFIG)); });
     await p.getByText('▶ לשחק').first().click();
     check('intro: no "(דוגמה)" in the celebrant name', !/\(דוגמה\)/.test((await p.locator('.screen-title').innerText())), (await p.locator('.screen-title').innerText()).replace(/\s+/g, ' '));
-    check('intro scoring text is the short accurate one', /בסיס 200 לכל שלב/.test(await body()) && /טעויות ורמזים מורידים/.test(await body()));
+    await p.locator('.how-more summary', { hasText: 'ניקוד' }).click(); // the scoring rules are folded until asked for
+    check('intro scoring text is the short accurate one', /כל שלב שווה 200 נקודות/.test(await body()) && /טעויות מורידות נקודות, ורמז עולה 50/.test(await body()));
     await p.getByText('קדימה, בואו נתחיל').click();
     await p.getByText('התחל משחק').click();
     await house();
@@ -51,7 +54,7 @@ const ORANGE = path.join(__dirname, 'independent', 'orange-fixture.png');
     await p.locator('[data-testid=inroom-puzzle]').waitFor();
     const h0 = await hud();
     check('in-room HUD shows the puzzle kind, not "ערכים שחשובים לי"', /מנעול קוד/.test(h0) && !/ערכים שחשובים/.test(h0), h0);
-    check('HUD counts completed stages ("הושלמו 0/5"), not completed+1', /הושלמו 0\/5/.test(h0), h0);
+    check('HUD counts completed stages ("הושלמו 0 מתוך 5"), not completed+1', (await hudDone()) === 'הושלמו 0 מתוך 5' && (await p.locator('.hud .frame-dots i.on').count()) === 0, await hudDone());
     const kx = async (k) => (await p.locator(`.inroom-key[data-key="${k}"]`).boundingBox());
     const [k1, k2, k3, k4, k7, kb, k0] = await Promise.all(['1', '2', '3', '4', '7', '⌫', '0'].map(kx));
     check('keypad reads 1 2 3 left-to-right', k1.x < k2.x && k2.x < k3.x);
@@ -71,8 +74,8 @@ const ORANGE = path.join(__dirname, 'independent', 'orange-fixture.png');
     check('wrong code: vibration through navigator.vibrate', (await p.evaluate(() => window.__vib.length)) >= 1);
     const hw = await hud();
     check('wrong code: exactly one -15 penalty in the HUD', /טעויות: -15\b/.test(hw) && !/-30/.test(hw), hw);
-    check('wrong code: the stage score chip is floored at +0 (never negative)', /שלב: \+0/.test(hw) && !/⭐ -/.test(hw), hw);
-    const bidi = await p.locator('.hud bdi[dir=ltr]').evaluateAll((els) => els.map((e) => ({ t: e.textContent, d: getComputedStyle(e).direction, u: getComputedStyle(e).unicodeBidi })));
+    check('wrong code: the stage score chip is floored at +0 (never negative)', /שלב: \+0/.test(hw) && !/שלב: -/.test(hw), hw);
+    const bidi = await p.locator('[data-testid=hud-stage] bdi[dir=ltr], [data-testid=hud-mistakes] bdi[dir=ltr]').evaluateAll((els) => els.map((e) => ({ t: e.textContent, d: getComputedStyle(e).direction, u: getComputedStyle(e).unicodeBidi })));
     check('bidi: signed numbers are wrapped in <bdi dir="ltr"> ("-15", "+0")', bidi.some((b) => b.t === '-15' && b.d === 'ltr') && bidi.some((b) => b.t === '+0'), JSON.stringify(bidi));
     await p.waitForTimeout(700);
     // the hint button stays on one line and keeps its accessible text
@@ -106,8 +109,8 @@ const ORANGE = path.join(__dirname, 'independent', 'orange-fixture.png');
       await p.locator(`[data-testid=ft-slot-${i}][data-state=placed]`).waitFor();
     }
     await p.getByText('סיימת את השלב!').waitFor();
-    const hudTree = await body();
-    check('family tree: the stage score shown is never negative', !/⭐ -\d/.test(hudTree));
+    const treeScore = Number((await p.locator('.done-screen .big-score').innerText()).trim() || NaN);
+    check('family tree: the stage score shown is never negative', treeScore >= 0, String(treeScore));
     await backHome();
 
     /* ---- flashlight: blind taps must not solve it ---- */
@@ -150,7 +153,7 @@ const ORANGE = path.join(__dirname, 'independent', 'orange-fixture.png');
     for (const s of demo.contents['life-order'].stations) await p.locator('.life-station').filter({ hasText: s.label }).click();
     await p.getByText('סיימת את השלב!').waitFor(); await backHome();
     await spot('photo-puzzle').click();
-    await p.getByText('📸 משימת צבע').waitFor();
+    await p.getByText('משימת צבע').waitFor();
     await p.locator('[data-testid=photo-gallery-input]').setInputFiles(ORANGE);
     await p.locator('.photo-grid').waitFor();
     const readPerm = () => p.locator('.photo-tile').evaluateAll((els) => els.map((el) => { const [x, y] = el.style.backgroundPosition.split(' ').map((v) => parseFloat(v)); return Math.round(y / 50) * 3 + Math.round(x / 50); }));
@@ -169,8 +172,8 @@ const ORANGE = path.join(__dirname, 'independent', 'orange-fixture.png');
     const fin = await body();
     check('final screen: no "(דוגמה)" anywhere', !/\(דוגמה\)/.test(fin), (fin.match(/.{0,30}\(דוגמה\).{0,10}/) || [''])[0]);
     check('final screen: neutral wording "פתחתם את: …"', /פתחתם את: הכספת/.test(fin) && !/נפתח —/.test(fin));
-    const total = Number((await p.locator('.card .big-score').innerText()).trim());
-    const parts = (await p.locator('.breakdown-row').allInnerTexts()).map((t) => Number((/⭐\s*(\d+)/.exec(t) || [0, NaN])[1]));
+    const total = Number((await p.locator('.panel .big-score').innerText()).trim());
+    const parts = (await p.locator('.breakdown-row > span:nth-child(4)').allInnerTexts()).map((t) => Number(t.trim() || NaN));
     check('final score equals the sum of the stage scores (all >= 0)', parts.length === 5 && parts.every((n) => n >= 0) && parts.reduce((a, b) => a + b, 0) === total, `${parts.join('+')} = ${total}`);
   } catch (e) {
     check('play-UX run reached its end without a crash', false, String(e && e.message ? e.message : e).split('\n')[0]);

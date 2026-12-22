@@ -23,7 +23,7 @@ const NO_GL = ['--disable-gpu', '--disable-webgl', '--disable-3d-apis'];
   const hintBtn = (p) => p.getByRole('button', { name: /רמז/ });
   const useHint = (p) => hintBtn(p).click();
   const wrongCode = async (p) => { for (const d of '111') await p.locator(`.inroom-key[data-key="${d}"]`).click(); await p.waitForTimeout(600); };
-  const hud = async (p) => (await p.locator('.hud').innerText()).replace(/\s+/g, ' ');
+  const hud = async (p) => (await p.locator('.frame').innerText()).replace(/\s+/g, ' ');
   /** the stored session of the (single) game played in this context, read straight from localStorage */
   const stored = (p) => p.evaluate(() => {
     const k = Object.keys(localStorage).find((x) => x.startsWith('escapeme.session.') && x !== 'escapeme.session.index' && (() => { try { return JSON.parse(localStorage.getItem(x)).v === 1; } catch { return false; } })());
@@ -34,6 +34,7 @@ const NO_GL = ['--disable-gpu', '--disable-webgl', '--disable-3d-apis'];
     await p.reload(); await p.waitForSelector('.home-title');
     const home = await body(p);
     await p.getByText('▶ המשך משחק').click({ timeout: 5000 }).catch(() => {});
+    await p.locator('[data-testid=resume-game]').waitFor({ timeout: 5000 }).catch(() => {}); // the player screen is its own download
     const offered = (await p.locator('[data-testid=resume-game]').count()) === 1;
     if (offered) { await p.locator('[data-testid=resume-game]').click(); await p.waitForSelector('[data-testid=house-2d]'); }
     return { home, offered };

@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StagePlayerProps, StageEditorProps, MirrorTextContent } from '../types';
 import { TextField, TextAreaField, StringListField } from '../components/ui';
+import { Icon } from '../ui/icons';
+import { Msg } from './Msg';
+import './stages.css';
 import './mirror-text.css';
 
 function normalize(s: string): string {
@@ -12,13 +15,14 @@ export function Player({ content, api }: StagePlayerProps<MirrorTextContent>) {
   const [camOn, setCamOn] = useState(false);
   const [camError, setCamError] = useState(false);
   const [answer, setAnswer] = useState('');
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<{ text: string; n: number } | null>(null);
   const [shakeAnswer, setShakeAnswer] = useState(false);
   const [solved, setSolved] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const finishedRef = useRef(false);
   const timersRef = useRef<number[]>([]);
+  const aliveRef = useRef(true);
 
   const stopStream = () => {
     if (streamRef.current) {
@@ -29,7 +33,8 @@ export function Player({ content, api }: StagePlayerProps<MirrorTextContent>) {
 
   useEffect(() => {
     const timers = timersRef.current;
-    return () => { stopStream(); timers.forEach((t) => window.clearTimeout(t)); };
+    aliveRef.current = true;
+    return () => { aliveRef.current = false; stopStream(); timers.forEach((t) => window.clearTimeout(t)); };
   }, []);
 
   const later = (fn: () => void, ms: number) => {
@@ -47,6 +52,7 @@ export function Player({ content, api }: StagePlayerProps<MirrorTextContent>) {
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('unavailable');
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+      if (!aliveRef.current) { stream.getTracks().forEach((t) => t.stop()); return; } // the player left while the permission dialog was open
       streamRef.current = stream;
       setCamOn(true);
       // attach after render
@@ -73,6 +79,7 @@ export function Player({ content, api }: StagePlayerProps<MirrorTextContent>) {
   const check = () => {
     if (solved) return;
     const input = normalize(answer);
+    if (!input) return; // pressing the button by accident is not a wrong answer
     const pass = content.keywords.some((k) => {
       const kw = normalize(k);
       return kw.length > 0 && input.includes(kw);
@@ -80,84 +87,73 @@ export function Player({ content, api }: StagePlayerProps<MirrorTextContent>) {
     if (pass) {
       api.feedback('good');
       setSolved(true);
-      setMessage('נכון מאוד! 🎉');
       later(() => {
         if (!finishedRef.current) { finishedRef.current = true; api.finish(); }
       }, 900);
     } else {
       api.addPoints(-10);
       api.feedback('bad');
-      setMessage('עדיין לא — נסו שוב 💪');
+      setMessage((m) => ({
+        n: (m?.n ?? 0) + 1,
+        text: input === '' ? 'עוד לא כתבתם תשובה. מילה אחת מתוך המכתב מספיקה.'
+          : mirrorOn || camOn ? 'עדיין לא. העתיקו מילה מהמכתב בדיוק כפי שהיא כתובה שם, בלי לשנות אותה.'
+            : 'עדיין לא. פתחו את מראת הקסם וקראו שוב, המילה מסתתרת בתוך המכתב.',
+      }));
       setShakeAnswer(true);
       later(() => setShakeAnswer(false), 500);
     }
   };
 
   return (
-    <div className="mirror-wrap">
+    <div className="st mirror-wrap">
       <div className="note">{content.instructions}</div>
 
-      <div className="mirror-aged pop-in">
-        <div className="mirror-aged-title">✉️ {content.sourceTitle}</div>
+      <div className={`mirror-aged${mirrorOn || solved ? ' is-open' : ''}`}>
+        <div className="mirror-aged-title">{content.sourceTitle}</div>
         <div className="mirror-mirrored" aria-label="טקסט במראה">{content.cardText}</div>
-        <p style={{ textAlign: 'center', margin: '12px 0 0', fontSize: 13, fontWeight: 700, color: '#6B4423' }}>👀 הטקסט הפוך! השתמשו במראה כדי לקרוא אותו</p>
       </div>
 
-      <div className="mirror-tools">
-        <button type="button" className={`btn ${mirrorOn ? 'btn-green' : 'btn-plum'}`} onClick={() => setMirrorOn((v) => !v)} style={{ flex: 1 }}>
-          🪞 מראת קסם {mirrorOn ? '✓ פתוחה' : ''}
-        </button>
-        <button type="button" className={`btn ${camOn ? 'btn-green' : 'btn-teal'}`} onClick={() => { void toggleCamera(); }} style={{ flex: 1 }}>
-          📷 מצלמת מראה {camOn ? '✓' : ''}
-        </button>
-      </div>
-
-      {mirrorOn && (
-        <div className="mirror-panel pop-in">
-          <div className="mirror-panel-label">🪞 מראת הקסם — ככה זה נקרא נכון:</div>
-          <div className="mirror-panel-text">{content.cardText}</div>
+      {solved ? (
+        <div className="st-win pop-in">
+          <Icon name="check" />
+          <h3>נכון, קראתם במראה!</h3>
+          <p>{answer.trim()}</p>
         </div>
-      )}
-
-      {camOn && (
-        <div className="card mirror-cam-wrap pop-in">
-          <div className="mirror-handmirror">
-            <video ref={videoRef} autoPlay playsInline muted />
+      ) : (
+        <>
+          <div className="mirror-tools">
+            <button type="button" className={`btn ${mirrorOn ? 'btn-ghost' : 'btn-teal'}`} aria-pressed={mirrorOn} onClick={() => { setMirrorOn((v) => !v); setMessage(null); }}>
+              <Icon name="eye" size={19} /> {mirrorOn ? 'סגירת המראה' : 'מראת קסם'}
+            </button>
+            <button type="button" className="btn btn-ghost" aria-pressed={camOn} onClick={() => { void toggleCamera(); }}>
+              <Icon name="camera" size={19} /> {camOn ? 'סגירת מצלמה' : 'מצלמת מראה'}
+            </button>
           </div>
-          <div className="mirror-handle" aria-hidden="true" />
-          <p className="muted" style={{ textAlign: 'center', margin: 0 }}>החזיקו את הפתק מול המצלמה — בתצוגה תראו אותו נכון! 🪞</p>
-          <button type="button" className="btn btn-ghost" style={{ color: 'var(--wood-dark)', boxShadow: 'inset 0 0 0 2px var(--wood)' }} onClick={() => { void toggleCamera(); }}>סגירת מצלמה</button>
-        </div>
-      )}
 
-      {camError && (
-        <div className="note note-alt">המצלמה לא זמינה — אפשר להשתמש במראת הקסם 🪞</div>
-      )}
+          {camOn && (
+            <div className="mirror-cam-wrap pop-in">
+              <div className="mirror-handmirror"><video ref={videoRef} autoPlay playsInline muted /></div>
+              <p className="muted">החזיקו את הפתק מול המצלמה, וכאן תראו אותו נכון.</p>
+            </div>
+          )}
+          {camError && <Msg kind="info">המצלמה לא זמינה כאן. מראת הקסם עושה בדיוק אותו דבר.</Msg>}
 
-      <div className={`card ${shakeAnswer ? 'shake' : ''}`}>
-        {solved ? (
-          <div style={{ textAlign: 'center', padding: '10px 0' }} className="pop-in">
-            <div style={{ fontSize: 52 }}>🌟</div>
-            <h3 className="section-title">קראתם במראה כמו מקצוענים!</h3>
-            <p style={{ fontWeight: 700, color: 'var(--green-dark)' }}>{message}</p>
-          </div>
-        ) : (
-          <>
-            <h3 className="section-title" style={{ fontSize: 17 }}>❓ {content.question}</h3>
+          <form className={`mirror-ask${shakeAnswer ? ' shake' : ''}`} onSubmit={(e) => { e.preventDefault(); check(); }}>
+            <h3>{content.question}</h3>
             <input
               className="mirror-answer-input"
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') check(); }}
               placeholder="כתבו כאן את התשובה…"
               aria-label="תשובה"
+              autoComplete="off"
+              enterKeyHint="done"
             />
-            {message ? <p style={{ margin: '10px 0 0', fontWeight: 800, color: 'var(--coral-dark)' }}>{message}</p> : null}
-            <div style={{ height: 12 }} />
-            <button type="button" className="btn btn-coral btn-big" onClick={check}>בדיקה ✓</button>
-          </>
-        )}
-      </div>
+            {message ? <Msg kind="bad" n={message.n}>{message.text}</Msg> : null}
+            <button type="submit" className="btn btn-coral btn-big">בדיקה</button>
+          </form>
+        </>
+      )}
     </div>
   );
 }

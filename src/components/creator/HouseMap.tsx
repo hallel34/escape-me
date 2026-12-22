@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { RoomId } from '../../types';
 import type { SpotUse } from '../../validation';
 import { ROOMS, ROOM_MAP } from '../../world/catalog';
@@ -33,7 +34,7 @@ const pz = (z: number) => {
 };
 const pc = (n: number) => `${n.toFixed(2)}%`;
 
-export interface MapPin { use: SpotUse; label: string; title: string }
+export interface MapPin { use: SpotUse; label: ReactNode; title: string }
 
 export function pinClass(kind: SpotUse['kind']): string {
   return kind === 'stage' ? 'cr-pin-stage' : kind === 'final' ? 'cr-pin-final' : 'cr-pin-pickup';
@@ -61,7 +62,7 @@ export default function HouseMap({ pins, activeKey, room, onRoom }: {
             style={{ left: pc(px(b.x0)), top: pc(pz(b.z0)), width: pc(px(b.x1) - px(b.x0)), height: pc(pz(b.z1) - pz(b.z0)) }}
             onClick={() => onRoom(r.id)}
           >
-            <span className="cr-room-name"><span aria-hidden="true">{r.emoji}</span> {SHORT[r.id]}</span>
+            <span className="cr-room-name">{SHORT[r.id]}</span>
             {here.length ? (
               <span className="cr-room-pins">
                 {here.map((p) => (

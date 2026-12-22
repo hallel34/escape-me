@@ -22,7 +22,7 @@ const T = 60000;
   /* 1. empty name blocks "הבא" */
   {
     const { ctx, p } = await fresh();
-    await p.getByText('במאי · יצירת משחק').click();
+    await p.locator('[data-testid=home-create]').click();
     const name = p.locator('[data-testid=name-input]');
     check('the name field starts pre-filled with the demo value', (await name.inputValue()) === 'נועה (דוגמה)');
     await name.fill('');
@@ -40,7 +40,7 @@ const T = 60000;
   /* 2. quick path keeps the demo warning visible */
   {
     const { ctx, p } = await fresh();
-    await p.getByText('במאי · יצירת משחק').click();
+    await p.locator('[data-testid=home-create]').click();
     await p.locator('[data-testid=quick-path]').click();
     await p.waitForSelector('[data-testid=creator-play]');
     const w = p.locator('[data-testid=config-warnings]');
@@ -60,7 +60,7 @@ const T = 60000;
   /* 3. step 4 and step 5 agree */
   for (const nm of [null, 'מאיה']) {
     const { ctx, p } = await fresh();
-    await p.getByText('במאי · יצירת משחק').click();
+    await p.locator('[data-testid=home-create]').click();
     if (nm) await p.locator('[data-testid=name-input]').fill(nm);
     await next(p, 3);
     await p.waitForSelector('.cr-content');
@@ -85,8 +85,8 @@ const T = 60000;
     });
     const p2 = await ctx.newPage(); p2.setDefaultTimeout(T); await p2.goto(link); await p2.waitForSelector('.home-title');
     const body = (await p2.locator('body').innerText()).replace(/\s+/g, ' ');
-    check('link mode: "משחק שקיבלתם בקישור" shown', /משחק שקיבלתם בקישור/.test(body));
-    check('link mode: the prominent "במאי · יצירת משחק" button is gone', (await p2.getByText('במאי · יצירת משחק').count()) === 0);
+    check('link mode: the home screen says you were invited, by name', /הוזמנתם לחדר הבריחה של מאיה/.test(body));
+    check('link mode: the prominent "יצירת משחק משלכם" button is gone', (await p2.locator('[data-testid=home-create]').count()) === 0 && (await p2.getByText('יצירת משחק משלכם').count()) === 0);
     check('link mode: a small text link remains at the bottom', (await p2.locator('[data-testid=home-create-link]').count()) === 1);
     check('link mode: the play button is still there', (await p2.getByText(/▶ לשחק|▶ המשך משחק/).count()) >= 1);
     await p2.locator('[data-testid=home-create-link]').click();

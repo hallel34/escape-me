@@ -105,7 +105,7 @@ const NO_GL = ['--disable-gpu', '--disable-webgl', '--disable-3d-apis'];
 
     // director, through the real editor: empty the name of the last relative of the demo tree
     const ctx2 = await newCtx(); const d = await open(ctx2);
-    await d.getByText('במאי · יצירת משחק').click();
+    await d.locator('[data-testid=home-create]').click();
     for (let i = 0; i < 3; i++) await d.getByRole('button', { name: /הבא →|המשיכו לסיום/ }).click();
     await d.locator('[data-testid=content-family-tree]').click();
     const rows = d.locator('.ft-editor-slot');
@@ -140,7 +140,7 @@ const NO_GL = ['--disable-gpu', '--disable-webgl', '--disable-3d-apis'];
     const after = await draftOf(d);
     check('(c) after a reload the draft is intact', after?.config?.contents?.['family-tree']?.slots?.length === 8 && after.config.contents['family-tree'].slots[7].name === '   ');
     // fixing the name unblocks the game
-    await d.getByText('במאי · יצירת משחק').click();
+    await d.locator('[data-testid=home-create]').click();
     await d.locator('[data-testid=config-problems] .link-btn').first().click(); // "לתיקון" jumps to the family-tree editor
     await d.waitForSelector('.ft-editor-slot');
     await d.locator('.ft-editor-slot').nth(7).locator('input').nth(1).fill('יונתן');
