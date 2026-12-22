@@ -255,3 +255,18 @@ Kenney GLBs and 3 textures remain in `src/assets` (never bundled; safe to delete
 - `GameConfig.show` (prizes) is optional; absent keeps old ids and links.
 - House: corner assist in the movement step. Before it, walking straight from the front door stopped on the hallway closet (also in v11.3).
 - Known, not fixed: a removed league row returns if the same challenge link is reloaded.
+
+## v13 — premium transformation (branch `v13-premium`, from v12)
+**Look:** "night cinema". Tokens and components in `src/theme.css` (loaded last): dark chrome, ONE brass accent, paper/wood/cork only for things that exist in the story. Interface icons are `src/ui/icons.tsx`; emoji only as game content. `.wide` on a screen root widens the shell to 1080px, `.bleed` = full width.
+**Lobby:** `src/components/Home.tsx` + `home.css`. The personal game stays the main feature; below it the daily card and four room posters.
+**Escape rooms:** `src/rooms/`
+- `puzzles.ts` pure seeded generators for 8 kinds x 4 levels, proven solvable in `tests/rooms.test.ts`; `hintsFor` = 3 graded hints.
+- `rooms.ts` room definitions, difficulties, daily set. `scenes.tsx` drawn rooms (400x520). **The order of the final code is drawn in the scene** (library: height; cinema: 1–4 bulbs; lab: liquid level; observatory: constellation from the brightest star). Moving an object means checking `finalOrder` and the hot-spot boxes.
+- `run.ts` stored run `escapeme.run.<room|daily>`; `RoomPlay`, `DailyPlay`, `PuzzleScreen`, `boards.tsx`.
+**Progress:** `src/meta/profile.ts`, key `escapeme.profile.v1`. `finishRun()` is the only way to pay XP and is idempotent by run id. Personal games pay through `runId: game-<league entry id>`.
+**Settings:** `src/lib/settings.ts` (`escapeme.settings`): music, haptics, calm, big text; sound keeps its old key.
+**App:** screens are lazy chunks; the browser back button returns to the lobby (`history.state.esc`).
+**Do not edit `src/demo.ts` content:** the game id is a hash of the config, so an edit orphans saved demo sessions and the demo league.
+
+### Regression checklist
+`npx tsc -b`, `npx oxlint`, `npx vitest run`, then with a dev server (the e2e files import `/src`, a built preview is not enough): `rooms`, `e2e`, `demo2d`, `playux`, `family-tree`, `optional-stages`, `session-refresh`, `sharelink`, `director2`, `prompt-rooms`, `show … 2d`, `show … 3d`, `race`, `nav3d` (~3 min). `rooms.e2e.cjs <url> <out> <WxH>` also takes the screenshots; run it at 360x740, 740x360 and 1440x900. Real phones, iOS Safari, sound, real FPS and screen readers cannot be checked here.
