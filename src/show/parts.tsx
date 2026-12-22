@@ -8,11 +8,13 @@ import { AVATARS, BOOST_POINTS, COIN_POINTS, MEDALS, NAME_MAX, POWER_META, TIER_
 import { shareCertificate, shareText } from './certificate';
 import { isMuted, setMuted, sfx } from '../lib/sfx';
 import { buzz } from '../lib/device';
+import { calmMotion } from '../lib/settings';
+import { Icon } from '../ui/icons';
 import { encodeConfig, stripHeavy } from '../store';
 import './show.css';
 
-export const calm = (): boolean => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
-const boom = (o: confetti.Options) => { try { void confetti({ disableForReducedMotion: true, zIndex: 200, colors: ['#F6CE6B', '#FFF3C2', '#E4572E', '#1F8A8C', '#C2354F'], ...o }); } catch { /* decoration only */ } };
+export const calm = calmMotion;
+const boom = (o: confetti.Options) => { if (calmMotion()) return; try { void confetti({ disableForReducedMotion: true, zIndex: 200, colors: ['#F6CE6B', '#FFF3C2', '#E4572E', '#1F8A8C', '#C2354F'], ...o }); } catch { /* decoration only */ } };
 const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
 export function CountUp({ to, ms = 1100, delay = 0 }: { to: number; ms?: number; delay?: number }) {
@@ -29,7 +31,7 @@ export function CountUp({ to, ms = 1100, delay = 0 }: { to: number; ms?: number;
 
 export function MuteButton({ className = 'icon-btn' }: { className?: string }) {
   const [m, setM] = useState(isMuted());
-  return <button type="button" className={className} data-testid="mute" aria-pressed={m} aria-label={m ? 'הפעלת הצלילים' : 'השתקת הצלילים'} onClick={() => { setMuted(!m); setM(!m); }}>{m ? '🔇' : '🔊'}</button>;
+  return <button type="button" className={className} data-testid="mute" aria-pressed={m} aria-label={m ? 'הפעלת הצלילים' : 'השתקת הצלילים'} onClick={() => { setMuted(!m); setM(!m); }}><Icon name={m ? 'mute' : 'sound'} size={20} /></button>;
 }
 
 /** Who is playing: name + mascot. The name is optional, an empty one is shown as "אורחים". */

@@ -8,10 +8,6 @@ export function Signed({ value, text }: { value?: number; text?: string }) {
   return <bdi dir="ltr" className="signed-num">{text ?? signed(value ?? 0)}</bdi>;
 }
 
-export function Clapper() {
-  return <div className="clapper" aria-hidden="true" />;
-}
-
 export function ScreenTitle({ title, subtitle }: { emoji?: string; title: string; subtitle?: string }) {
   // v2: cinematic serif title with a gold-rule ornament instead of a giant emoji.
   // (The emoji prop is still accepted from all existing callers, intentionally unused.)

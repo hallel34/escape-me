@@ -15,7 +15,7 @@ const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
   const b2 = await chromium.launch({ args: ['--disable-gpu', '--disable-webgl', '--disable-3d-apis'] });
   const open = async (u, opt = {}) => { const c = await b2.newContext({ ...phone, ...opt }); await c.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin }); const p = await c.newPage(); p.setDefaultTimeout(12000); p.on('pageerror', (e) => errors.push(e.message)); await p.goto(u); await p.waitForSelector('.home-title'); return p; };
   const spot = (p, t) => p.locator(`[data-testid=spot-${t}]`).click();
-  const back = (p) => p.getByRole('button', { name: /🏠 חזרה לבית/ }).click();
+  const back = (p) => p.getByRole('button', { name: /חזרה לבית/ }).click();
   const stars = async (p) => Number(await p.locator('[data-testid=stage-stars]').getAttribute('data-stars'));
 
   const p = await open(url);

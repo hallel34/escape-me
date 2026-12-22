@@ -22,7 +22,7 @@ const ORANGE = path.join(__dirname, 'independent', 'orange-fixture.png');
   const house = () => p.waitForSelector('[data-testid=house-2d]');
   const spot = (t) => p.locator(`[data-testid=spot-${t}]`);
   const hud = () => p.locator('.hud').innerText().then((t) => t.replace(/\s+/g, ' '));
-  const backHome = async () => { await p.getByRole('button', { name: /🏠 חזרה לבית/ }).click(); await house(); };
+  const backHome = async () => { await p.getByRole('button', { name: /חזרה לבית/ }).click(); await house(); };
   const realClick = async (loc) => {
     await loc.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await p.waitForTimeout(120);
@@ -143,7 +143,7 @@ const ORANGE = path.join(__dirname, 'independent', 'orange-fixture.png');
     }
     await p.getByText('סיימת את השלב!').waitFor();
     check('flashlight: moving the beam onto the objects and tapping solves it', true);
-    await p.getByRole('button', { name: /🏠 חזרה לבית/ }).click(); await house();
+    await p.getByRole('button', { name: /חזרה לבית/ }).click(); await house();
 
     /* ---- life-order + photo: finish the game ---- */
     await spot('life-order').click(); await p.locator('.life-path').waitFor();

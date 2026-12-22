@@ -2,9 +2,11 @@
  * Device helpers — best-effort, NEVER throwing.
  * Every function catches internally so game code can call them fire-and-forget.
  */
+import { settings } from './settings';
 
 /** Haptic feedback. good → short 25ms, handled by caller passing patterns. */
 export function buzz(pattern: number | number[]): void {
+  if (!settings().haptics) return;
   try {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       navigator.vibrate(pattern);

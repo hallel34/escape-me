@@ -26,7 +26,7 @@ const ORANGE = path.join(__dirname, 'independent', 'orange-fixture.png');
   const spotDone = async (t) => (await spot(t).isDisabled()) && /השלב הושלם/.test(await spot(t).innerText());
   const doneCount = async () => { const m = /שלבים שהושלמו: (\d+) מתוך (\d+)/.exec(await body()); return m ? `${m[1]}/${m[2]}` : 'none'; };
   const stageDoneScreen = () => p.getByText('סיימת את השלב!').waitFor();
-  const backHomeFromDone = async () => { await p.getByRole('button', { name: /🏠 חזרה לבית/ }).click(); await house(); };
+  const backHomeFromDone = async () => { await p.getByRole('button', { name: /חזרה לבית/ }).click(); await house(); };
   /** a real mouse click on the element's centre, after checking that it really is the element under the pointer */
   const realClick = async (loc) => {
     await loc.evaluate((el) => el.scrollIntoView({ block: 'center' }));

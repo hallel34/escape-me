@@ -3,7 +3,11 @@ import confetti from 'canvas-confetti';
 import type { GameConfig, StageApi, StageContent, StageResult, StageType } from '../types';
 import { PAR_SECONDS } from '../types';
 import { STAGE_META } from '../stages/registry';
-import { Clapper, ScreenTitle, Signed, signed } from './ui';
+import { ScreenTitle } from './ui';
+import StageFrame from './StageFrame';
+import { Icon } from '../ui/icons';
+import { SettingsButton } from '../ui/SettingsSheet';
+import { calmMotion } from '../lib/settings';
 import HouseList2D from './HouseList2D';
 import InRoomPuzzle from './InRoomPuzzle';
 import { SAVE_ERROR_TEXT, clearSession, defaultWorld, gameId, leagueId, loadSession, saveSession } from '../store';
@@ -17,7 +21,7 @@ import { resetHousePose } from '../three/housePose';
 import '../world/world-ui.css';
 import type { LeagueEntry, Power, ShowState } from '../show/engine';
 import { BOOST_POINTS, COINS, HINT_COINS, STREAK_EVERY, STREAK_POINTS, addToLeague, applyPower, cleanName, loadLeague, makeEntry, newShow, purse, readShow, removeFromLeague, starsFor, tally, tierFor } from '../show/engine';
-import { BoxPick, Duel, Finale, LeagueScreen, MuteButton, PlayerCard, PopLayer, RivalBanner, RulesCard, StageStars, StatusStrip, TitleCard, starsReason } from '../show/parts';
+import { BoxPick, Duel, Finale, LeagueScreen, PlayerCard, PopLayer, RivalBanner, RulesCard, StageStars, StatusStrip, TitleCard, starsReason } from '../show/parts';
 import type { Pop } from '../show/parts';
 import { Chest, Coin } from '../show/art';
 import { sfx } from '../lib/sfx';
@@ -69,7 +73,6 @@ export default function Player({ config, onBack, openLeague = false, challengerI
   const [saveFailed, setSaveFailed] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [hintsUsed, setHintsUsed] = useState(0);
-  const [shownHint, setShownHint] = useState<string | null>(null);
   const [stagePoints, setStagePoints] = useState(0);
   /** sum of the mistakes (negative points) of the open stage, shown as its own chip */
   const [penaltyShown, setPenaltyShown] = useState(0);
@@ -273,14 +276,14 @@ export default function Player({ config, onBack, openLeague = false, challengerI
     setMyEntry(entry); setLeague(l.league);
     if (!l.saved) setNotice('💾 הדפדפן חוסם שמירה, ולכן התוצאה לא תישאר בטבלה אחרי סגירת הדף.');
     const fire = (x: number, delay: number) => window.setTimeout(() => {
-      try { void confetti({ disableForReducedMotion: true, particleCount: 90, spread: 75, origin: { x, y: 0.6 } }); } catch { /* ignore */ }
+      if (calmMotion()) return; try { void confetti({ disableForReducedMotion: true, particleCount: 90, spread: 75, origin: { x, y: 0.6 } }); } catch { /* ignore */ }
     }, delay);
     fire(0.3, 0); fire(0.7, 250); fire(0.5, 500);
   }, [phase, releaseSession, lid, config.stageOrder, rival, patchShow]);
 
   const resetStage = useCallback(() => {
     pointsRef.current = 0; penaltyRef.current = 0; hintsRef.current = 0; elapsedRef.current = 0; finishedRef.current = false;
-    setStagePoints(0); setPenaltyShown(0); setHintsUsed(0); setElapsed(0); setShownHint(null);
+    setStagePoints(0); setPenaltyShown(0); setHintsUsed(0); setElapsed(0);
     setLastGranted(null);
     mistakesRef.current = 0; freeHintsRef.current = 0;
     streakRef.current = showRef.current.streak; streakPendingRef.current = 0; streakPeakRef.current = 0;
@@ -429,7 +432,6 @@ export default function Player({ config, onBack, openLeague = false, challengerI
   const useHint = (withCoins = false) => {
     const hints = (content as { hints: string[] }).hints ?? [];
     if (hintsRef.current >= hints.length) return;
-    const next = hints[hintsRef.current];
     const sh = showRef.current;
     if (withCoins) {
       if (purse(sh) < HINT_COINS) return;
@@ -438,7 +440,6 @@ export default function Player({ config, onBack, openLeague = false, challengerI
       patchShow({ powers: { ...sh.powers, hint: sh.powers.hint - 1 } }); freeHintsRef.current += 1; flash('hint', '💡 רמז במתנה!');
     }
     hintsRef.current += 1; setHintsUsed(hintsRef.current);
-    setShownHint(next);
     persistNow(); // a paid hint is stored at once
     buzz(15);
   };
@@ -453,7 +454,7 @@ export default function Player({ config, onBack, openLeague = false, challengerI
   const restart = () => { startedRef.current = false; wipeProgress(); setPhase('intro'); };
   const nextPlayer = () => { patchShow({ player: { name: '', avatar: (showRef.current.player.avatar + 1) % 8 } }); restart(); window.scrollTo(0, 0); };
   /** leave an unfinished stage for the house — the session and the stage's penalties stay */
-  const backToHouse = () => { persistNow(); activeStageRef.current = null; setShownHint(null); setLiveStreak(0); setPhase('house'); };
+  const backToHouse = () => { persistNow(); activeStageRef.current = null; setLiveStreak(0); setPhase('house'); };
   /** leave the game for the menu — progress is kept and can be continued */
   const exitToMenu = () => { persistNow(); activeStageRef.current = null; onBack(); };
 
@@ -461,14 +462,6 @@ export default function Player({ config, onBack, openLeague = false, challengerI
 
   const use3D = webglOk && !prefer2D;
   const allHints = (content as { hints?: string[] }).hints ?? [];
-  // hints already paid for stay visible (also after leaving the stage and coming back)
-  const usedHintsEl = hintsUsed > 0 ? (
-    <div className="hint-bubble pop-in" data-testid="used-hints">
-      {allHints.slice(0, hintsUsed).map((h, i) => <div key={i}>💡 {h}</div>)}
-    </div>
-  ) : null;
-  void shownHint;
-
   const inspectItem = inspect ? world.items[inspect] : null;
   const inspectEl = inspect ? (
     <div className="item-note-overlay" role="dialog" aria-modal="true" data-testid="item-note" onClick={() => setInspect(null)}>
@@ -477,43 +470,32 @@ export default function Player({ config, onBack, openLeague = false, challengerI
         <div className="item-note-title">{inspectItem?.label ?? inspect}</div>
         <p className="item-note-text">{itemNotes[inspect] ?? 'הפריט נמצא בתיק שלכם.'}</p>
         <button type="button" className="btn btn-teal btn-big" data-testid="item-note-close" {...closeNoteTap}>הבנתי — חזרה למשחק</button>
-        <p className="muted" style={{ margin: '8px 0 0' }}>אפשר לקרוא שוב בכל רגע: לחצו על הפריט בתיק 🎒</p>
+        <p className="muted" style={{ margin: '8px 0 0' }}>אפשר לקרוא שוב בכל רגע: לחצו על הפריט בתיק</p>
       </div>
     </div>
   ) : null;
 
   const inventoryBar = (
     <div className="inventory-bar" data-testid="inventory-bar">
-      <span className="inv-title">🎒 התיק שלי:</span>
+      <span className="inv-title"><Icon name="bag" size={18} /> התיק שלי:</span>
       {inventory.length === 0
         ? <span className="inventory-empty">עדיין ריק — אספו פריטים בבית</span>
         : inventory.map((id) => {
           const item = world.items[id];
-          return <button key={id} type="button" className="inventory-chip" data-testid={`inv-${id}`} onClick={() => setInspect(id)}>{item ? `${item.emoji} ${item.label}` : id} 👁</button>;
+          return <button key={id} type="button" className="inventory-chip" data-testid={`inv-${id}`} onClick={() => setInspect(id)}>{item ? `${item.emoji} ${item.label}` : id}</button>;
         })}
     </div>
   );
 
   const leagueName = displayName(config.celebrantName) || config.celebrantName;
   const canBuyHint = hintsUsed < allHints.length && show.powers.hint === 0 && purse(show) >= HINT_COINS;
-  /** coins, streak and powers of the open stage + the two decorations that never block a tap */
-  const showBar = (
-    <>
-      <div className="sh-stagebar"><StatusStrip show={{ ...show, streak: liveStreak }} coins={purse(show)} />
-        {canBuyHint ? <button type="button" className="sh-buy" data-testid="buy-hint" onClick={() => useHint(true)}>רמז ב־{HINT_COINS} <Coin size={18} /></button> : null}
-        <MuteButton className="sh-round sh-round-s" /></div>
-      <PopLayer pop={pop} />
-      <TitleCard key={`${type}-${runId}`} n={results.length + 1} of={config.stageOrder.length} {...stageLabel(type)} />
-    </>
-  );
-
   /** a stage whose surprise box was not opened yet (refresh or "back to the house" before choosing) */
   const pendingBox = allStagesDone ? undefined : results.find((r) => show.stages[r.type] && show.boxes[r.type] === undefined)?.type;
   const boxPick = (t: StageType) => <BoxPick key={t} show={show} stageIndex={config.stageOrder.indexOf(t)} picked={show.boxes[t]} onPick={(i: number, p: Power) => { const s = showRef.current; if (s.boxes[t] === undefined) patchShow({ ...applyPower(s, p), boxes: { ...s.boxes, [t]: i } }); }} />;
   const boxButton = pendingBox ? <button type="button" className="house3d-inv-chip sh-pill sh-boxchip" data-testid="pending-box" onClick={() => { setBoxFor(pendingBox); setPhase('box'); }}>🎁 קופסה מחכה לכם</button> : null;
 
   if (phase === 'box' && boxFor) {
-    return <div className="sh-screen screen-enter"><Clapper />{boxPick(boxFor)}<button type="button" className="btn btn-teal btn-big" onClick={() => setPhase('house')}>🏠 חזרה לבית</button></div>;
+    return <div className="sh-screen screen-enter">{boxPick(boxFor)}<button type="button" className="btn btn-teal btn-big" onClick={() => setPhase('house')}>חזרה לבית</button></div>;
   }
 
   if (phase === 'league') {
@@ -528,86 +510,60 @@ export default function Player({ config, onBack, openLeague = false, challengerI
 
   if (phase === 'intro') {
     return (
-      <div className="screen-enter" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <Clapper />
-        <ScreenTitle emoji="🎬" title={`המשחק של ${celeb}`} subtitle="תיבת בריחה דיגיטלית · הרפתקה בבית" />
-        {claim?.outcome && !wiped ? <button type="button" className="sh-claim" data-testid="reopen-prize" onClick={reopenPrize}><Chest tier={tierFor(claim.outcome.tally.stars)} open={!!claim.chest} /><span>{claim.outcome.entry.name} כבר בסוף!<br />חזרה לתיבת הפרס ולתעודה</span></button> : null}
-        <PlayerCard name={show.player.name} avatar={show.player.avatar} onChange={(name, avatar) => patchShow({ player: { name, avatar } })} />
-        {rival ? <RivalBanner rival={rival} challenge={rival.id === challengerId} /> : null}
-        <div className="card" style={{ border: '2.5px solid var(--gold)' }}>
-          <h2 className="section-title">🎯 המטרה</h2>
-          <p style={{ fontWeight: 700, lineHeight: 1.55, margin: 0 }}>{world.goal}</p>
-          <div style={{ height: 14 }} />
-          {resumable ? (
-            <>
-              <div className="note" data-testid="resume-note" style={{ textAlign: 'center' }}>💾 יש לכם משחק שמור: הושלמו <strong>{results.length} מתוך {config.stageOrder.length}</strong> שלבים{inventory.length ? ` · ${inventory.length} פריטים בתיק` : ''}.</div>
-              <div style={{ height: 8 }} />
-              <button type="button" className="btn btn-coral btn-big" data-testid="resume-game" onClick={() => { void startGame(false); }}>▶ המשך משחק</button>
-              <div style={{ height: 8 }} />
-              <button type="button" className="btn btn-ghost" data-testid="restart-game" style={{ color: 'var(--wood-dark)', boxShadow: 'inset 0 0 0 2px var(--wood)', width: '100%' }} onClick={() => { if (window.confirm('להתחיל מחדש? ההתקדמות, הניקוד והפריטים שנאספו יימחקו.')) { wipeProgress(); setPhase('permissions'); } }}>🔁 התחל מחדש</button>
-            </>
-          ) : (
-            <button type="button" className="btn btn-coral btn-big" onClick={() => setPhase('permissions')}>קדימה, בואו נתחיל ▶</button>
-          )}
+      <div className="screen-enter wide intro">
+        <div className="intro-top"><button type="button" className="ui-icon" aria-label="חזרה הביתה" onClick={onBack}><Icon name="back" /></button><SettingsButton /></div>
+        <div className="intro-lead">
+          <ScreenTitle title={`המשחק של ${celeb}`} subtitle="תיבת בריחה דיגיטלית · הרפתקה בבית" />
+          {claim?.outcome && !wiped ? <button type="button" className="sh-claim" data-testid="reopen-prize" onClick={reopenPrize}><Chest tier={tierFor(claim.outcome.tally.stars)} open={!!claim.chest} /><span>{claim.outcome.entry.name} כבר בסוף!<br />חזרה לתיבת הפרס ולתעודה</span></button> : null}
+          <section className="panel intro-goal">
+            <p className="kicker">המשימה</p>
+            <p className="intro-mission">{world.goal}</p>
+            {resumable ? (
+              <>
+                <p className="intro-save" data-testid="resume-note">יש לכם משחק שמור: הושלמו <strong>{results.length} מתוך {config.stageOrder.length}</strong> שלבים{inventory.length ? ` · ${inventory.length} פריטים בתיק` : ''}.</p>
+                <button type="button" className="btn btn-coral btn-big" data-testid="resume-game" onClick={() => { void startGame(false); }}><Icon name="play" size={20} /> המשך משחק</button>
+                <button type="button" className="btn btn-ghost btn-wide" data-testid="restart-game" onClick={() => { if (window.confirm('להתחיל מחדש? ההתקדמות, הניקוד והפריטים שנאספו יימחקו.')) { wipeProgress(); setPhase('permissions'); } }}><Icon name="refresh" size={19} /> התחל מחדש</button>
+              </>
+            ) : (
+              <button type="button" className="btn btn-coral btn-big" onClick={() => { window.scrollTo(0, 0); setPhase('permissions'); }}>קדימה, בואו נתחיל</button>
+            )}
+          </section>
+          <PlayerCard name={show.player.name} avatar={show.player.avatar} onChange={(name, avatar) => patchShow({ player: { name, avatar } })} />
+          {rival ? <RivalBanner rival={rival} challenge={rival.id === challengerId} /> : null}
         </div>
-        <div className="card">
+        <section className="panel intro-how">
           <h2 className="section-title">איך משחקים?</h2>
-          <p>🏠 <strong>מסתובבים בבית</strong> — חדר חדר, כמו בהרפתקאות של פעם.</p>
-          <p>✨ <strong>לוחצים על חפצים זוהרים</strong> — חלקם פותחים מיני־משחקים, ובחלקם החידה נמצאת ממש בתוך החדר.</p>
-          <p>🎒 <strong>אוספים פריטים</strong> — מפתחות ורמזים שתצטרכו בהמשך.</p>
-          <p>🔐 <strong>היעד הסופי נעול</strong> עד שתסיימו את כל השלבים ותאספו את מה שצריך.</p>
-          <hr className="divider" />
-          <h3 className="section-title">איך מנקדים?</h3>
-          <p>⭐ <strong>בסיס 200 לכל שלב</strong>, בונוס מהירות (עד 100) ובונוסים על משימות בתוך השלב.</p>
-          <p>❌ <strong>טעויות ורמזים מורידים נקודות</strong> (רמז עולה 50) — השתמשו בחוכמה!</p>
-          <hr className="divider" />
-          <h3 className="section-title">איך זוכים בפרסים?</h3>
-          <RulesCard />
-          <div style={{ height: 8 }} />
-          <button type="button" className="btn btn-ghost" style={{ color: 'var(--wood-dark)', boxShadow: 'inset 0 0 0 2px var(--wood)', width: '100%' }} onClick={onBack}>🏠 חזרה הביתה</button>
-        </div>
+          <ol className="how-steps">
+            <li><Icon name="home" /><span><b>מסתובבים בבית</b>עוברים מחדר לחדר, בקצב שלכם.</span></li>
+            <li><Icon name="eye" /><span><b>לוחצים על חפצים זוהרים</b>מאחורי כל אחד מחכה חידה או רמז.</span></li>
+            <li><Icon name="bag" /><span><b>אוספים פריטים לתיק</b>מפתחות ופתקים שתצטרכו בהמשך.</span></li>
+            <li><Icon name="lock" /><span><b>פותחים את היעד הסופי</b>הוא נפתח אחרי כל השלבים, עם הפריט הנכון.</span></li>
+          </ol>
+          <details className="how-more"><summary>ניקוד</summary>
+            <p>כל שלב שווה 200 נקודות, ועוד עד 100 על מהירות ובונוסים על משימות.</p><p>טעויות מורידות נקודות, ורמז עולה 50.</p></details>
+          <details className="how-more" open><summary>פרסים</summary><RulesCard /></details>
+        </section>
       </div>
     );
   }
 
   if (phase === 'permissions') {
-    const statusText = (s: PermStatus) => s === 'ok' ? 'מוכן ✓' : s === 'warn' ? 'לא נתמך / לא אושר' : 'לא נבדק';
-    const statusClass = (s: PermStatus) => s === 'ok' ? 'perm-status ok' : s === 'warn' ? 'perm-status warn' : 'perm-status unknown';
+    const st = (s: PermStatus, idle: string) => (s === 'ok' ? 'מוכן' : s === 'warn' ? 'לא נתמך או לא אושר. אפשר לשחק גם בלי' : idle);
     return (
-      <div className="screen-enter" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <Clapper />
-        <ScreenTitle emoji="🎬" title="לפני שמתחילים" subtitle="המשחק משתמש בפנס, במצלמה ובמצפן של הטלפון" />
-        <div className="card">
-          <p className="muted" style={{ marginBottom: 12 }}>לא חייבים לאשר כלום כדי לשחק — הכפתורים כאן רק מכינים את המכשיר לחוויה המלאה.</p>
-          <div className="perm-row">
-            <span className="perm-icon">🔦</span>
-            <div style={{ flex: 1 }}><strong>פנס</strong><div className="perm-status unknown">יידלק אוטומטית בשלב החפצים במכשירים תומכים</div></div>
-            <span className="chip chip-mustard">אוטומטי</span>
-          </div>
-          <div className="perm-row">
-            <span className="perm-icon">🧭</span>
-            <div style={{ flex: 1 }}><strong>מצפן</strong><div className={statusClass(compassStatus)}>{statusText(compassStatus)}</div></div>
-            <button type="button" className="btn btn-teal" onClick={async () => {
+      <div className="screen-enter perm-screen">
+        <div className="intro-top"><button type="button" className="ui-icon" aria-label="חזרה" onClick={() => setPhase('intro')}><Icon name="back" /></button><SettingsButton /></div>
+        <ScreenTitle title="לפני שמתחילים" subtitle="אפשר להתחיל מיד. שני הכפתורים כאן רק משפרים את החוויה בטלפון." />
+        <div className="panel">
+          <div className="perm-line"><Icon name="compass" /><span><b>מצפן</b><small className={compassStatus}>{st(compassStatus, 'לחידת המצפן, אם היא במשחק')}</small></span>
+            <button type="button" className="btn btn-teal" disabled={compassStatus === 'ok'} onClick={async () => {
               if (needsOrientationPermission()) { const ok = await requestOrientationPermission(); setCompassStatus(ok ? 'ok' : 'warn'); }
               else setCompassStatus('ok');
-            }}>הפעל</button>
-          </div>
-          <div className="perm-row">
-            <span className="perm-icon">📷</span>
-            <div style={{ flex: 1 }}><strong>מצלמה</strong><div className={statusClass(camStatus)}>{statusText(camStatus)}</div></div>
-            <button type="button" className="btn btn-teal" onClick={async () => { const ok = await probeCamera(); setCamStatus(ok ? 'ok' : 'warn'); }}>הפעל</button>
-          </div>
-          <div style={{ height: 6 }} />
-          <button type="button" className="btn btn-coral btn-big" onClick={() => { void startGame(true); }}>התחל משחק ▶</button>
-          <div style={{ height: 8 }} />
-          {webglOk ? (
-            <>
-              <button type="button" className="btn btn-teal" style={{ width: '100%' }} data-testid="start-list-mode" onClick={() => { setPrefer2D(true); void startGame(true); }}>📋 התחל בתצוגת רשימה (מהירה וקלה למכשיר חלש)</button>
-              <div style={{ height: 8 }} />
-            </>
-          ) : null}
-          <button type="button" className="btn btn-ghost" style={{ color: 'var(--wood-dark)', boxShadow: 'inset 0 0 0 2px var(--wood)', width: '100%' }} onClick={() => setPhase('intro')}>← חזרה</button>
+            }}>{compassStatus === 'ok' ? <Icon name="check" size={20} /> : 'הפעל'}</button></div>
+          <div className="perm-line"><Icon name="camera" /><span><b>מצלמה</b><small className={camStatus}>{st(camStatus, 'לצילום בתוך חידת התמונה')}</small></span>
+            <button type="button" className="btn btn-teal" disabled={camStatus === 'ok'} onClick={async () => { const ok = await probeCamera(); setCamStatus(ok ? 'ok' : 'warn'); }}>{camStatus === 'ok' ? <Icon name="check" size={20} /> : 'הפעל'}</button></div>
         </div>
+        <button type="button" className="btn btn-coral btn-big" onClick={() => { void startGame(true); }}>התחל משחק ▶</button>
+        {webglOk ? <button type="button" className="btn btn-ghost btn-wide" data-testid="start-list-mode" onClick={() => { setPrefer2D(true); void startGame(true); }}><Icon name="list" size={20} /> התחל בתצוגת רשימה (קלה למכשיר חלש)</button> : null}
       </div>
     );
   }
@@ -629,13 +585,13 @@ export default function Player({ config, onBack, openLeague = false, challengerI
       collected: takenPickups.includes(pk.id),
     }));
     return (
-      <div className={webglOk ? undefined : 'screen-enter'} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {use3D ? null : <div className="sh-stagebar"><StatusStrip show={show} coins={purse(show)} /><MuteButton className="sh-round sh-round-s" /></div>}
+      <div className={`wide house-screen${webglOk ? '' : ' screen-enter'}`}>
+        {use3D ? null : <div className="sh-stagebar"><StatusStrip show={show} coins={purse(show)} /><SettingsButton /></div>}
         {use3D ? null : boxButton}
         {use3D ? null : inventoryBar}
         <PopLayer pop={pop} />
         {use3D ? (
-          <Suspense fallback={<div className="card" style={{ textAlign: 'center', fontWeight: 800 }}>טוען את הבית… 🏠</div>}>
+          <Suspense fallback={<div className="house-loading" role="status"><span className="house-loading-door" aria-hidden="true" /><b>פותחים את הדלת…</b><small>הבית נטען. בפעם הראשונה זה לוקח קצת יותר זמן.</small></div>}>
             <House3D
               celebrantName={celeb}
               goal={world.goal}
@@ -652,7 +608,7 @@ export default function Player({ config, onBack, openLeague = false, challengerI
               coins={show.coins}
               onCoin={takeCoin}
               hudExtra={<><span className="house3d-inv-chip house3d-coins" data-testid="coin-count"><Coin size={17} /> <b>{purse(show)}</b><small>{show.coins.length}/{COINS.length}</small></span>{boxButton}</>}
-              soundButton={<MuteButton className="house3d-exit" />}
+              soundButton={<SettingsButton className="house3d-exit" />}
               onSwitch2D={() => setPrefer2D(true)}
             />
           </Suspense>
@@ -669,82 +625,35 @@ export default function Player({ config, onBack, openLeague = false, challengerI
             onFinal={tryFinal}
           />
         )}
-        {!use3D && webglOk ? <button type="button" className="btn btn-teal" data-testid="switch-3d" onClick={() => setPrefer2D(false)}>🏠 מעבר לבית התלת־ממדי</button> : null}
-        {use3D ? null : <button type="button" className="btn btn-ghost" data-testid="exit-menu" onClick={exitToMenu}>{saveFailed ? '↩ יציאה לתפריט (שימו לב: ההתקדמות לא נשמרת במכשיר הזה)' : '↩ יציאה לתפריט (ההתקדמות נשמרת)'}</button>}
+        {!use3D && webglOk ? <button type="button" className="btn btn-teal" data-testid="switch-3d" onClick={() => setPrefer2D(false)}>מעבר לבית התלת־ממדי</button> : null}
+        {use3D ? null : <button type="button" className="btn btn-ghost" data-testid="exit-menu" onClick={exitToMenu}>{saveFailed ? 'יציאה לתפריט (שימו לב: ההתקדמות לא נשמרת במכשיר הזה)' : 'יציאה לתפריט (ההתקדמות נשמרת)'}</button>}
         {noticeEl}
         {inspectEl}
       </div>
     );
   }
 
-  if (phase === 'inroom') {
+  if (phase === 'inroom' || phase === 'playing') {
     const placement = world.placements[type];
-    const hints = (content as { hints: string[] }).hints ?? [];
-    const hintsLeft = hints.length - hintsUsed;
-    const hs = placement ? hotspotDef(placement.room, placement.hotspot) : null;
-    const label = stageLabel(type);
+    const inroom = phase === 'inroom';
+    const StagePlayer = meta.Player;
     /* a stage's score never shows below 0: mistakes beyond what was earned stay in the "טעויות" chip */
     const stageShown = Math.max(0, stagePoints);
     return (
-      <div className="screen-enter" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div className="hud">
-          <span className="hud-item"><span className="hud-label">הושלמו</span><span className="hud-value"><Signed text={`${results.length}/${config.stageOrder.length}`} /></span></span>
-          <span className="hud-item">{label.emoji} {label.title}</span>
-          <span className="hud-item"><span className="hud-label">⏱</span><span className="hud-value">{fmt(elapsed)}</span></span>
-          <span className="hud-item"><span className="hud-label">⭐</span><span className="hud-value">{totalScore + stageShown}</span></span>
-          <span className="hud-item" data-testid="hud-stage"><span className="hud-label">שלב:</span><span className="hud-value"><Signed text={signed(stageShown)} /></span></span>
-          {penaltyShown < 0 ? <span className="hud-item" data-testid="hud-mistakes"><span className="hud-label">טעויות:</span><span className="hud-value"><Signed value={penaltyShown} /></span></span> : null}
-        </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <button type="button" className="btn btn-mustard hint-btn" disabled={hintsLeft <= 0} onClick={() => useHint()}>💡 רמז {show.powers.hint > 0 ? 'במתנה' : '−50'}{hintsLeft > 0 ? ` · נותרו ${hintsLeft}` : ''}</button>
-          <button type="button" className="btn btn-ghost" data-testid="back-to-house" onClick={backToHouse}>🏠 חזרה לבית</button>
-        </div>
-        {showBar}
-        {inventory.length > 0 ? inventoryBar : null}
-        {usedHintsEl}
-        {placement?.inRoom ? (
-          <InRoomPuzzle
-            key={`${type}-${runId}`}
-            puzzle={placement.inRoom}
-            hotspotLabel={hs?.label ?? ''}
-            roomLabel={placement ? roomLabel(placement.room) : ''}
-            api={api}
-          />
-        ) : (
-          <div className="card">החידה לא הוגדרה — חזרו לבית ובחרו חפץ אחר.</div>
-        )}
+      <div className="screen-enter">
+        <StageFrame key={`${type}-${runId}`} {...stageLabel(type)} done={results.length} total={config.stageOrder.length} elapsed={elapsed} score={totalScore + stageShown} stageScore={stageShown} penalty={penaltyShown}
+          hintsLeft={allHints.length - hintsUsed} hints={allHints.slice(0, hintsUsed)} show={{ ...show, streak: liveStreak }} coins={purse(show)} canBuyHint={canBuyHint} onHint={useHint} onBack={backToHouse}
+          bag={inventory.length > 0 ? inventoryBar : null}
+          note={inroom ? undefined : `${saveFailed ? 'חזרה לבית לא מוחקת את המשחק' : 'חזרה לבית שומרת את המשחק'}; השלב הזה יתחיל מחדש, עם הרמזים והטעויות שכבר נספרו.`}>
+          {inroom ? (placement?.inRoom ? (
+            <InRoomPuzzle puzzle={placement.inRoom} hotspotLabel={hotspotDef(placement.room, placement.hotspot)?.label ?? ''} roomLabel={roomLabel(placement.room)} api={api} />
+          ) : <div className="card">החידה לא הוגדרה — חזרו לבית ובחרו חפץ אחר.</div>)
+            : <StagePlayer key={`${stageIdx}-${runId}`} content={content} celebrantName={celeb} api={api} />}
+        </StageFrame>
+        <PopLayer pop={pop} />
+        <TitleCard key={`t-${type}-${runId}`} n={results.length + 1} of={config.stageOrder.length} {...stageLabel(type)} />
         {noticeEl}
         {inspectEl}
-      </div>
-    );
-  }
-
-  if (phase === 'playing') {
-    const StagePlayer = meta.Player;
-    const label = stageLabel(type);
-    const stageShown = Math.max(0, stagePoints);
-    const hints = (content as { hints: string[] }).hints ?? [];
-    const hintsLeft = hints.length - hintsUsed;
-    return (
-      <div className="screen-enter" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div className="hud">
-          <span className="hud-item"><span className="hud-label">הושלמו</span><span className="hud-value"><Signed text={`${results.length}/${config.stageOrder.length}`} /></span></span>
-          <span className="hud-item">{label.emoji} {label.title}</span>
-          <span className="hud-item"><span className="hud-label">⏱</span><span className="hud-value">{fmt(elapsed)}</span></span>
-          <span className="hud-item"><span className="hud-label">⭐</span><span className="hud-value">{totalScore + stageShown}</span></span>
-          <span className="hud-item" data-testid="hud-stage"><span className="hud-label">שלב:</span><span className="hud-value"><Signed text={signed(stageShown)} /></span></span>
-          {penaltyShown < 0 ? <span className="hud-item" data-testid="hud-mistakes"><span className="hud-label">טעויות:</span><span className="hud-value"><Signed value={penaltyShown} /></span></span> : null}
-        </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <button type="button" className="btn btn-mustard hint-btn" disabled={hintsLeft <= 0} onClick={() => useHint()}>💡 רמז {show.powers.hint > 0 ? 'במתנה' : '−50'}{hintsLeft > 0 ? ` · נותרו ${hintsLeft}` : ''}</button>
-          <button type="button" className="btn btn-ghost" data-testid="back-to-house" onClick={backToHouse}>🏠 חזרה לבית</button>
-        </div>
-        {showBar}
-        <p className="muted" style={{ margin: 0, color: 'rgba(255,246,233,.8)' }}>{saveFailed ? 'חזרה לבית לא מוחקת את המשחק' : 'חזרה לבית שומרת את המשחק'}; השלב הזה יתחיל מחדש, עם הרמזים והטעויות שכבר נספרו.</p>
-        {inventory.length > 0 ? inventoryBar : null}
-        {usedHintsEl}
-        <StagePlayer key={`${stageIdx}-${runId}`} content={content} celebrantName={celeb} api={api} />
-        {noticeEl}
       </div>
     );
   }
@@ -754,9 +663,8 @@ export default function Player({ config, onBack, openLeague = false, challengerI
     const doneLabel = stageLabel(lastResult.type);
     const doneInfo = show.stages[lastResult.type] ?? { stars: 1 as const, mistakes: 0, hints: lastResult.hintsUsed };
     return (
-      <div className="screen-enter" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <Clapper />
-        <ScreenTitle emoji="🎉" title="סיימת את השלב!" subtitle={`${doneLabel.emoji} ${doneLabel.title}`} />
+      <div className="screen-enter done-screen">
+        <ScreenTitle title="סיימת את השלב!" subtitle={`${doneLabel.emoji} ${doneLabel.title}`} />
         <div className="sh-done">
           <StageStars info={doneInfo} />
           <p className="sh-why">{starsReason(doneInfo)}</p>
@@ -766,21 +674,20 @@ export default function Player({ config, onBack, openLeague = false, challengerI
           {rival ? <Duel rival={rival} config={config} results={results} last={lastResult} /> : null}
         </div>
         {allStagesDone ? null : boxPick(lastResult.type)}
-        <div className="card" style={{ textAlign: 'center' }}>
+        <div className="panel done-next">
           {grantedItem ? (
-            <div className="note" style={{ textAlign: 'center' }}><strong>🎒 קיבלתם לתיק:</strong> {grantedItem.emoji} {grantedItem.label}</div>
+            <p className="done-item"><strong>קיבלתם לתיק:</strong> {grantedItem.emoji} {grantedItem.label}</p>
           ) : null}
           {config.showAnswers ? (
-            <div className="note" style={{ textAlign: 'right' }}><strong>התשובה הנכונה:</strong> {(content as { answerText: string }).answerText}</div>
+            <p className="done-answer"><strong>התשובה הנכונה:</strong> {(content as { answerText: string }).answerText}</p>
           ) : null}
-          <div style={{ height: 12 }} />
           {allStagesDone ? (
             <>
-              <p style={{ fontWeight: 800 }}>🎉 כל השלבים הושלמו! עכשיו אל {world.finalTarget.label} ב{roomLabel(world.finalTarget.room)}…</p>
-              <button type="button" className="btn btn-teal btn-big" onClick={() => setPhase('house')}>🏠 חזרה לבית — אל היעד הסופי</button>
+              <p style={{ fontWeight: 800 }}>כל השלבים הושלמו! עכשיו אל {world.finalTarget.label} ב{roomLabel(world.finalTarget.room)}…</p>
+              <button type="button" className="btn btn-teal btn-big" onClick={() => setPhase('house')}>חזרה לבית — אל היעד הסופי</button>
             </>
           ) : (
-            <button type="button" className="btn btn-teal btn-big" onClick={() => setPhase('house')}>🏠 חזרה לבית</button>
+            <button type="button" className="btn btn-teal btn-big" onClick={() => setPhase('house')}>חזרה לבית</button>
           )}
         </div>
         {noticeEl}
@@ -792,15 +699,14 @@ export default function Player({ config, onBack, openLeague = false, challengerI
   // final
   const finalTally = show.outcome?.tally ?? tally(results, show, rival?.total ?? null);
   return (
-    <div className="screen-enter" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <Clapper />
-      <ScreenTitle emoji="🏆" title="פתחתם את היעד הסופי!" subtitle={`סיימתם את תיבת הבריחה של ${celeb}`} />
+    <div className="screen-enter final-screen">
+      <ScreenTitle title="פתחתם את היעד הסופי!" subtitle={`סיימתם את תיבת הבריחה של ${celeb}`} />
       {myEntry ? <Finale config={config} gid={lid} celebrant={leagueName} tally={finalTally} me={myEntry} league={league} opened={!!show.chest} onOpened={() => patchShow({ chest: true })} onLeague={() => { setPhase('league'); window.scrollTo(0, 0); }} onNext={nextPlayer} /> : null}
-      <div className="card" style={{ textAlign: 'center' }}>
-        <p style={{ fontWeight: 800, fontSize: 19 }}>🎉 פתחתם את: {world.finalTarget.label} — כל הכבוד!</p>
+      <div className="panel" style={{ textAlign: 'center' }}>
+        <p style={{ fontWeight: 800, fontSize: 19 }}>פתחתם את: {world.finalTarget.label} — כל הכבוד!</p>
         <p className="muted" style={{ margin: 0 }}>נקודות מהשלבים (לפני בונוסים)</p>
         <div className="big-score">{totalScore}</div>
-        <p data-testid="final-times">🧩 זמן פתרון החידות: <strong>{fmt(totalTime)}</strong> · ⏱ זמן משחק כולל: <strong>{fmt(playSecondsRef.current)}</strong></p>
+        <p data-testid="final-times">זמן פתרון החידות: <strong>{fmt(totalTime)}</strong> · זמן משחק כולל: <strong>{fmt(playSecondsRef.current)}</strong></p>
         <p className="muted" style={{ margin: 0 }}>זמן המשחק הכולל כולל גם שיטוט בבית; זמן שבו הלשונית הייתה ברקע לא נספר.</p>
         <hr className="divider" />
         <div style={{ textAlign: 'right' }}>
@@ -809,19 +715,19 @@ export default function Player({ config, onBack, openLeague = false, challengerI
               <span>{stageLabel(r.type).emoji}</span>
               <span style={{ flex: 1 }}>{stageLabel(r.type).title}</span>
               <span className="sh-row-stars" aria-label={`${show.stages[r.type]?.stars ?? 1} כוכבים`}>{'★'.repeat(show.stages[r.type]?.stars ?? 1)}</span>
-              <span>⭐ {r.score}</span><span className="muted">{fmt(r.seconds)}</span>
+              <span>{r.score}</span><span className="muted">{fmt(r.seconds)}</span>
             </div>
           ))}
         </div>
       </div>
-      <div className="card">
+      <div className="panel">
         <h2 className="section-title">מה למדנו על {celeb}:</h2>
         <ul className="recap-list">
           {results.map((r) => (<li key={r.type}>{(config.contents[r.type] as { answerText: string }).answerText}</li>))}
         </ul>
       </div>
-      <button type="button" className="btn btn-coral btn-big" onClick={restart}>🔁 שחק שוב</button>
-      <button type="button" className="btn btn-ghost btn-big" onClick={onBack}>🏠 חזרה הביתה</button>
+      <button type="button" className="btn btn-coral btn-big" onClick={restart}><Icon name="refresh" size={20} /> שחק שוב</button>
+      <button type="button" className="btn btn-ghost btn-big" onClick={onBack}>חזרה הביתה</button>
     </div>
   );
 }

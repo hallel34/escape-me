@@ -14,7 +14,7 @@ import InRoomPuzzleView from './InRoomPuzzle';
 import { ROOMS, ROOM_MAP, hotspotDef, roomLabel } from '../world/catalog';
 import { compressImageSource, needsCompression } from '../lib/image';
 import { STAGE_META } from '../stages/registry';
-import { Clapper, StringListField, TextAreaField, TextField } from './ui';
+import { StringListField, TextAreaField, TextField } from './ui';
 import { feedbackBuzz } from '../lib/device';
 import HouseMap, { pinClass } from './creator/HouseMap';
 import type { MapPin } from './creator/HouseMap';
@@ -358,7 +358,6 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
 
   return (
     <div className="cr" ref={rootRef}>
-      <Clapper />
       <header className="stepper">
         <div className="cr-topline">
           <strong className="cr-title" ref={titleRef} tabIndex={-1} data-testid="creator-title">🎬 במאי · {STEPS[step]}</strong>
@@ -840,7 +839,6 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
         return (
           <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={`תצוגה מקדימה: ${STAGE_META[preview].title}`} data-testid="preview-modal" onKeyDown={(e) => { if (e.key === 'Escape') setPreview(null); }}>
             <div className="modal-frame pop-in">
-              <Clapper />
               <div className="modal-frame-body">
                 <div className="cr-modal-head">
                   <strong>👁 תצוגה מקדימה · {STAGE_META[preview].title}</strong>
