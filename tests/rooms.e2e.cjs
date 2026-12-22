@@ -1,8 +1,8 @@
 // v13: escape rooms, daily challenge, profile, settings. Plays every puzzle through the real buttons.
-// usage: node tests/rooms.e2e.cjs <url> [out-dir] [WxH] [library,cinema,lab,observatory,daily,edge]
+// usage: node tests/rooms.e2e.cjs <url> [out-dir] [WxH] [library,cinema,lab,observatory,daily,edge,qa]
 const { chromium } = require('playwright'); const { execFileSync } = require('child_process'); const fs = require('fs'); const os = require('os'); const path = require('path');
 const URL = process.argv[2] || 'http://127.0.0.1:5180/'; const OUT = process.argv[3] && process.argv[3] !== '-' ? process.argv[3] : null; const [W, H] = (process.argv[4] || '360x740').split('x').map(Number);
-const ONLY = (process.argv[5] || 'library,cinema,lab,observatory,daily,edge').split(',');
+const ONLY = (process.argv[5] || 'library,cinema,lab,observatory,daily,edge,qa').split(',');
 const root = path.join(__dirname, '..'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rooms-'));
 fs.writeFileSync(path.join(dir, 'in.ts'), `export * from ${JSON.stringify(path.join(root, 'src/rooms/puzzles.ts'))}; export * from ${JSON.stringify(path.join(root, 'src/rooms/rooms.ts'))};`);
 execFileSync(path.join(root, 'node_modules/.bin/rolldown'), [path.join(dir, 'in.ts'), '--file', path.join(dir, 'out.cjs'), '--format', 'cjs'], { stdio: 'pipe' });
@@ -90,6 +90,32 @@ let bad = 0; const ok = (c, t) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${t}`); 
       await T(p, 'room-leave').click(); await T(p, 'home-daily').waitFor(); await p.evaluate(() => { const k = 'escapeme.run.library'; const x = JSON.parse(localStorage.getItem(k)); x.elapsed = 897; localStorage.setItem(k, JSON.stringify(x)); }); await T(p, 'room-library').click(); await T(p, 'room-resume').click(); await T(p, 'time-up').waitFor(); await shot(p, 'time-up'); await T(p, 'overtime').click(); await p.waitForTimeout(1300); ok((await run(p, 'library')).overtime === true && await T(p, 'time-up').count() === 0, 'time up: play on without the clock');
       await p.evaluate(() => { localStorage.setItem('escapeme.run.cinema', '{broken'); localStorage.setItem('escapeme.profile.v1', '{"v":1,"xp":"x"}'); }); await p.reload(); await T(p, 'home-profile').waitFor(); await T(p, 'room-cinema').click(); await T(p, 'room-brief').waitFor(); ok(await T(p, 'room-start').isVisible(), 'damaged storage: still playable');
     },
+  };
+  /* findings of the independent QA round on v13 */
+  jobs.qa = async () => {
+    const p = await open(); const cinema = G.roomById('cinema'); await T(p, 'room-cinema').click(); await T(p, 'diff-normal').check({ force: true }); await T(p, 'room-start').click(); await T(p, 'obj-projector').click(); await T(p, 'tile-0').waitFor();
+    const z = G.makePuzzle('circuit', G.levelFor(2, 'normal'), (await run(p, 'cinema')).seed, cinema.theme);
+    const box = async (i) => T(p, `tile-${i}`).boundingBox(); const [a, b, c] = [await box(0), await box(1), await box(z.w)]; ok(b.x > a.x && Math.abs(b.y - a.y) < 2 && c.y > a.y && Math.abs(c.x - a.x) < 2, 'circuit: tiles are drawn left to right, exactly as the wires connect');
+    // what the eye sees: every wire end of the solved board meets a wire end of its neighbour
+    await solve(p, { ...z, lamps: [] }).catch(() => undefined); await T(p, 'puzzle-done').waitFor(); await T(p, 'puzzle-next').click();
+    // fast taps on the hint
+    await T(p, 'obj-poster').click(); await p.evaluate(() => { const h = document.querySelector('[data-testid=hint]'); h.click(); h.click(); h.click(); }); ok((await run(p, 'cinema')).puzzles[1].hints === 1, 'three fast taps on the hint use one hint'); await T(p, 'puzzle-back').click();
+    // new round from the time-up dialog never opens the old lock
+    await T(p, 'room-leave').click(); await T(p, 'home-daily').waitFor(); await p.evaluate(() => { const k = 'escapeme.run.cinema'; const x = JSON.parse(localStorage.getItem(k)); x.diff = 'hard'; x.elapsed = 896; x.puzzles = x.puzzles.map((q) => ({ ...q, solved: true, stars: 3 })); localStorage.setItem(k, JSON.stringify(x)); });
+    await T(p, 'room-cinema').click(); await T(p, 'room-resume').click(); await T(p, 'open-lock').click(); await T(p, 'time-up').waitFor(); ok(await T(p, 'final-lock').count() === 0, 'time up closes the lock dialog'); await T(p, 'time-up').getByRole('button', { name: 'סיבוב חדש' }).click(); await T(p, 'room').waitFor(); ok(await T(p, 'final-lock').count() === 0 && (await run(p, 'cinema')).puzzles.every((q) => !q.solved), 'a new round starts with a closed lock and nothing solved');
+    // vault: leaving is not a free reset
+    const v = await open(() => { if (!localStorage.getItem('escapeme.profile.v1')) localStorage.setItem('escapeme.profile.v1', JSON.stringify({ v: 1, xp: 1, rooms: { library: { normal: { stars: 12, seconds: 300, plays: 1 } } }, daily: { last: '', days: {}, streak: 0, best: 0 }, history: [{ at: 1e20, title: 'x' }] })); });
+    await T(v, 'home-profile').click(); await T(v, 'profile').waitFor(); ok(true, 'an impossible date in the history does not break the profile'); await v.goBack();
+    await T(v, 'room-lab').click(); await T(v, 'room-start').click(); await T(v, 'obj-vault').click(); const code = G.makePuzzle('vault', 2, (await run(v, 'lab')).seed + 2 * 1013, G.roomById('lab').theme).code; const guess = [...code].reverse(); for (const d of guess) await T(v, `pad-${d}`).click(); await T(v, 'board-check').click(); await T(v, 'puzzle-back').click(); await T(v, 'obj-vault').click(); await v.locator('.bd-log li .g').first().waitFor(); ok(await v.locator('.bd-log li .g').count() === 1, 'vault: tries survive leaving the puzzle'); await T(v, 'puzzle-back').click();
+    // the same run in two tabs
+    const w = await v.context().newPage(); await w.goto(URL); await T(w, 'room-lab').click(); await T(w, 'room-resume').click(); await T(w, 'obj-scales').click(); await solve(w, G.makePuzzle('scales', 2, (await run(w, 'lab')).seed, G.roomById('lab').theme)); await T(w, 'puzzle-done').waitFor(); await w.close(); await v.bringToFront(); await v.waitForTimeout(2300); ok((await run(v, 'lab')).puzzles[0].solved === true && await T(v, 'room').getAttribute('data-solved') === '1', 'a puzzle solved in another tab stays solved');
+    // director: leaving at once keeps the last keystrokes
+    const d = await open(); await T(d, 'home-create').click(); const name = d.locator('input[type=text], input:not([type])').first(); await name.fill('שם שנכתב ברגע האחרון'); await d.goBack(); await T(d, 'home-create').waitFor(); await T(d, 'home-create').click(); await name.waitFor(); ok(await name.inputValue() === 'שם שנכתב ברגע האחרון', 'director: leaving right after typing keeps the text');
+    // big text on a small phone
+    await d.goBack(); await d.setViewportSize({ width: 320, height: 568 }); await T(d, 'open-settings').click(); await d.locator('label', { has: d.locator('[data-testid=set-bigText]') }).click(); await d.keyboard.press('Escape'); await T(d, 'room-library').click(); await T(d, 'room-start').click(); await T(d, 'room').waitFor(); await shot(d, 'big-room'); await T(d, 'obj-lamp').click(); await T(d, 'puzzle').waitFor(); await shot(d, 'big-cipher');
+    const cut = await d.evaluate(() => [...document.querySelectorAll('.bd-wheelrow *, .bd-keys button, .hud *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.right > innerWidth + 1); }).length); ok(cut === 0, 'big text at 320px: nothing of the wheel is cut off');
+    await T(d, 'puzzle-back').click(); await d.evaluate(() => { const k = 'escapeme.run.library'; const x = JSON.parse(localStorage.getItem(k)); return x.digits; }); await T(d, 'room-leave').click(); await T(d, 'home-daily').waitFor(); await d.evaluate(() => { const k = 'escapeme.run.library'; const x = JSON.parse(localStorage.getItem(k)); x.puzzles = x.puzzles.map((q) => ({ ...q, solved: true, stars: 1 })); localStorage.setItem(k, JSON.stringify(x)); }); await T(d, 'room-library').click(); await T(d, 'room-resume').click(); await T(d, 'open-lock').click(); await d.waitForTimeout(400); await shot(d, 'big-lock');
+    const s = await T(d, 'final-lock').boundingBox(); const kb = await T(d, 'lock-3').boundingBox(); await T(d, 'lock-3').scrollIntoViewIfNeeded(); ok(s.x >= 0 && s.x + s.width <= 321 && s.y >= 0 && s.y + s.height <= 569 && kb.width > 40, `big text at 320px: the lock dialog fits (${[s.x, s.y, s.width, s.height].map(Math.round)})`);
   };
   await Promise.all(ONLY.map(async (j) => { try { await jobs[j](); } catch (e) { ok(false, `${j}: ${String(e.message).slice(0, 400)}`); } }));
   ok(!errors.length, `no page or console errors ${[...new Set(errors)].slice(0, 4).join(' | ')}`);

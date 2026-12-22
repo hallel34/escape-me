@@ -270,3 +270,6 @@ Kenney GLBs and 3 textures remain in `src/assets` (never bundled; safe to delete
 
 ### Regression checklist
 `npx tsc -b`, `npx oxlint`, `npx vitest run`, then with a dev server (the e2e files import `/src`, a built preview is not enough): `rooms`, `e2e`, `demo2d`, `playux`, `family-tree`, `optional-stages`, `session-refresh`, `sharelink`, `director2`, `prompt-rooms`, `show … 2d`, `show … 3d`, `race`, `nav3d` (~3 min). `rooms.e2e.cjs <url> <out> <WxH>` also takes the screenshots; run it at 360x740, 740x360 and 1440x900. Real phones, iOS Safari, sound, real FPS and screen readers cannot be checked here.
+
+### v13 QA round (independent) — fixed, with checks in `rooms.e2e.cjs … qa`
+Circuit board was mirrored by RTL (`dir="ltr"` on `.bd-grid`; test boards by what is SEEN, not by index) · final lock could open over a new run · director lost the last 600 ms (`flushDraft`) · fast hint taps · misleading vault/scales/order hints · big text on small phones (`--z`: divide viewport units by it) · two tabs (`onRunElsewhere`) · free reset of vault tries / circuit moves (`PuzzleRun.board`) · streak with the clock moved back · damaged dates and stars in storage.

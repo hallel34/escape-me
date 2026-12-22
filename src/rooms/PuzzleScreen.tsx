@@ -38,8 +38,11 @@ export default function PuzzleScreen({ puzzle, run, name, intro, freeHint, clock
   }, [put, freeHint]);
   const slip = useCallback((text: string) => { if (done.current) return; feedbackBuzz('bad'); sfx.bad(); put({ mistakes: state.current.mistakes + 1 }); setMsg({ id: Date.now(), kind: 'bad', text }); }, [put]);
   const say = useCallback((text: string) => setMsg({ id: Date.now(), kind: 'info', text }), []);
-  const api = useMemo(() => ({ solve, slip, say, locked: solved || done.current }), [solve, slip, say, solved]);
-  const hint = () => { if (state.current.hints >= 3 || done.current) return; put({ hints: state.current.hints + 1 }); sfx.tick(); };
+  const remember = useCallback((m: unknown) => put({ board: m }), [put]);
+  const api = useMemo(() => ({ solve, slip, say, remember, memo: run.board, locked: solved || done.current }), [solve, slip, say, remember, run.board, solved]);
+  const lastHint = useRef(0);
+  const hint = () => { if (state.current.hints >= 3 || done.current || Date.now() - lastHint.current < 1200) return; lastHint.current = Date.now(); // a double tap is one hint
+    put({ hints: state.current.hints + 1 }); sfx.tick(); };
   const nextFree = freeHint && run.hints === 0;
 
   return (
@@ -47,7 +50,7 @@ export default function PuzzleScreen({ puzzle, run, name, intro, freeHint, clock
       <header className="hud frame-bar">
         <button type="button" className="ui-icon" aria-label="חזרה לחדר" data-testid="puzzle-back" onClick={onBack}><Icon name="back" /></button>
         <div className="frame-title"><b>{info.title}</b><small>{name}</small></div>
-        <span className="pz-stars" role="img" aria-label={`אפשר עוד לקבל ${potential} כוכבים`}>{[0, 1, 2].map((i) => <Star key={i} on={i < potential} size={20} />)}</span>
+        <span className="pz-stars" role="img" aria-label={`אפשר עוד לקבל ${potential === 1 ? 'כוכב אחד' : `${potential} כוכבים`}`}>{[0, 1, 2].map((i) => <Star key={i} on={i < potential} size={20} />)}</span>
         {clock ? <span className={`frame-num${clock.hot ? ' hot' : ''}`} data-testid="clock"><Icon name="clock" size={17} /><b>{clock.text}</b></span> : <SettingsButton />}
       </header>
       <aside className="frame-side pz-side">

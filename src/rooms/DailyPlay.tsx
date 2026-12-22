@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { dailyFor, localDate } from './rooms';
 import { KINDS, makePuzzle } from './puzzles';
 import type { PuzzleRun, Run } from './run';
-import { clearRun, loadRun, newRun, runStars, saveRun } from './run';
+import { clearRun, loadRun, newRun, onRunElsewhere, runStars, saveRun } from './run';
 import PuzzleScreen, { mmss } from './PuzzleScreen';
 import { Icon } from '../ui/icons';
 import { Star } from '../show/art';
@@ -23,6 +23,7 @@ export default function DailyPlay({ onExit }: { onExit: () => void }) {
   const [run, setRunState] = useState<Run>(() => { const r = loadRun('daily'); return r && r.date === date ? r : newRun('daily', 'normal', 3, items[0].seed, date); }); const ref = useRef(run);
   const [open, setOpen] = useState<number | null>(null); const [end, setEnd] = useState<{ gains: Gains; saved: boolean; run: Run } | null>(null); const [note, setNote] = useState('');
   const put = useCallback((r: Run) => { ref.current = r; setRunState(r); saveRun(r); }, []);
+  useEffect(() => onRunElsewhere('daily', (r) => { if (r && r.date === date) { ref.current = r; setRunState(r); } else if (!r) { const p = loadProfile(); if (p.daily.days[date] !== undefined) { setProfile(p); setOpen(null); } } }), [date]);
   const puzzles = useMemo(() => items.map((x) => makePuzzle(x.kind, x.level, x.seed, x.theme)), [items]);
   const idx = open ?? 0; const change = useCallback((p: PuzzleRun) => { const r = ref.current; const puzzles2 = r.puzzles.map((x, j) => (j === idx ? p : x)); put({ ...r, puzzles: puzzles2, elapsed: puzzles2.reduce((a, x) => a + x.seconds, 0) }); }, [put, idx]);
   useEffect(() => { window.scrollTo(0, 0); }, [open, end]);

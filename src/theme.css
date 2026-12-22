@@ -15,7 +15,7 @@
   --shadow: 0 18px 40px rgba(0, 0, 0, .45);
 }
 html { background: var(--night-0); scrollbar-color: #4a3d52 transparent; }
-html[data-big-text] { zoom: 1.12; }
+html { --z: 1; } html[data-big-text] { zoom: 1.12; --z: 1.12; } /* viewport units are not zoomed: divide them by --z */
 html[data-calm] *, html[data-calm] *::before, html[data-calm] *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 body { background: radial-gradient(120% 70% at 50% -10%, #2A1D24 0%, #15101A 46%, #0C090E 100%) fixed !important; color: var(--cream); overflow-x: clip; }
 .app-shell { background: none; box-shadow: none; padding: calc(12px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) calc(36px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px)); }
@@ -88,8 +88,8 @@ body { background: radial-gradient(120% 70% at 50% -10%, #2A1D24 0%, #15101A 46%
 .inventory-bar { background: rgba(31, 24, 38, .85); border: 1px solid var(--line); box-shadow: none; color: var(--cream); } .inventory-chip { border: 1px solid var(--line-2); color: var(--cream); background: rgba(255,255,255,.05); }
 
 /* ---- dialogs ---- */
-.ui-scrim { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 16px; background: rgba(8, 5, 10, .74); animation: uiFade .18s ease; overflow-y: auto; }
-.ui-sheet { width: 100%; max-width: 440px; max-height: calc(100dvh - 32px); display: flex; flex-direction: column; border-radius: 22px; background: linear-gradient(180deg, #2B2233, #1A141F); border: 1px solid var(--line-2); color: var(--cream); box-shadow: 0 30px 80px rgba(0,0,0,.7); animation: uiRise .26s var(--ease); }
+.ui-scrim { position: fixed; inset: 0; z-index: 120; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 16px; background: rgba(8, 5, 10, .74); animation: uiFade .18s ease; overflow-y: auto; }
+.ui-sheet { width: 100%; max-width: 440px; max-height: calc(100dvh / var(--z) - 32px); display: flex; flex-direction: column; border-radius: 22px; background: linear-gradient(180deg, #2B2233, #1A141F); border: 1px solid var(--line-2); color: var(--cream); box-shadow: 0 30px 80px rgba(0,0,0,.7); animation: uiRise .26s var(--ease); }
 .ui-sheet header { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px 6px; } .ui-sheet h2 { margin: 0; font-size: 24px; }
 .ui-sheet-body { padding: 8px 20px 22px; overflow-y: auto; }
 .ui-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 62px; border-top: 1px solid var(--line); cursor: pointer; } .ui-row:first-child { border-top: 0; }

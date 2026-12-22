@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { GameConfig } from '../types';
 import { displayName } from '../validation';
 import type { LeagueEntry } from '../show/engine';
@@ -32,6 +33,8 @@ export default function Home({ config, source, progress, hasDraft, otherGame, on
 }) {
   const isDemo = source === 'demo'; const isLink = source === 'link';
   const name = displayName(config.celebrantName) || config.celebrantName;
+  const [, tick] = useState(0); // a lobby left open past midnight shows the new day when you come back
+  useEffect(() => { const on = () => { if (document.visibilityState === 'visible') tick((n) => n + 1); }; document.addEventListener('visibilitychange', on); return () => document.removeEventListener('visibilitychange', on); }, []);
   const lv = levelOf(profile.xp); const today = localDate(); const streak = liveStreak(profile, today); const dailyDone = profile.daily.days[today]; const stars = totalStars(profile);
   return (
     <div className="home bleed screen-enter">
@@ -64,7 +67,7 @@ export default function Home({ config, source, progress, hasDraft, otherGame, on
         <ul className="posters">{ROOMS.map((r) => { const open = isOpen(profile, r.id); const best = roomBest(profile, r.id); const going = open && runStarted(loadRun(r.id)); return (
           <li key={r.id}><button type="button" className={`poster${open ? '' : ' locked'}`} data-testid={`room-${r.id}`} aria-disabled={!open} aria-label={open ? `${r.title}, ${best} מתוך ${ROOM_STARS} כוכבים${going ? ', סיבוב פתוח' : ''}` : `${r.title}: נעול. נפתח עם ${r.needStars} כוכבים, יש לכם ${stars}`} onClick={() => { if (open) onRoom(r.id); }}>
             <Scene room={r.id} /><span className="poster-t"><b>{r.title}</b><small>{r.tagline}</small></span>
-            {open ? <span className="poster-s">{going ? 'סיבוב פתוח' : best ? <><Star on size={18} /> {best}/{ROOM_STARS}</> : `${r.minutes} דק׳`}</span> : <span className="poster-lock"><Icon name="lock" size={30} /><b>עוד {r.needStars - stars} כוכבים</b></span>}</button></li>); })}</ul>
+            {open ? <span className="poster-s">{going ? 'סיבוב פתוח' : best ? <><Star on size={18} /> {best}/{ROOM_STARS}</> : `${r.minutes} דק׳`}</span> : <span className="poster-lock"><Icon name="lock" size={30} /><b>{r.needStars - stars === 1 ? 'עוד כוכב אחד' : `עוד ${r.needStars - stars} כוכבים`}</b></span>}</button></li>); })}</ul>
       </section>
       <p className="home-foot">EscapeMe · כל ההתקדמות נשמרת במכשיר הזה בלבד</p>
     </div>

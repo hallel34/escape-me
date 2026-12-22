@@ -498,3 +498,8 @@ export function parseImported(text: string): GameConfig | null {
   const r = parseImportedDetailed(text);
   return r.ok ? r.config : null;
 }
+
+/* ---- the director's autosave waits 600 ms; whoever reads the draft first asks for the waiting write ---- */
+let draftFlush: (() => void) | null = null;
+export const setDraftFlush = (f: (() => void) | null): void => { draftFlush = f; };
+export const flushDraft = (): void => { draftFlush?.(); };

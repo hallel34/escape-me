@@ -4,11 +4,12 @@ import { DEMO_CONFIG } from './demo';
 import {
   LOAD_NOTICE_TEXT, clearCorruptBackup, corruptBackup, gameId, leagueId, loadDraft, loadLastGood, loadLinkGame, loadSession,
   normalizeConfig, saveLastGood,
+  flushDraft,
 } from './store';
 import type { LeagueEntry } from './show/engine';
 import { addToLeague, decodeResult, loadLeague, splitHash } from './show/engine';
 import Home from './components/Home';
-import { isOpen, loadProfile } from './meta/profile';
+import { loadProfile } from './meta/profile';
 import type { RoomKey } from './rooms/rooms';
 import { ROOMS, roomById } from './rooms/rooms';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -87,6 +88,7 @@ export default function App() {
   const session = screen === 'home' ? loadSession(gameId(config)) : null;
 
   const refreshOwn = useCallback(() => {
+    flushDraft(); // the last keystrokes in the director may still be waiting for the autosave
     const m = readOwn();
     setDraft({ config: m.draft, step: m.step });
     setOwn(m.own);
@@ -146,7 +148,7 @@ export default function App() {
           />
         )}
         {screen === 'room' && (() => { const i = ROOMS.findIndex((r) => r.id === room); const next = ROOMS[i + 1]; return (
-          <RoomPlay key={room} room={roomById(room) ?? ROOMS[0]} onExit={goHome} onNext={next ? () => { if (isOpen(loadProfile(), next.id)) setRoom(next.id); else goHome(); } : null} />); })()}
+          <RoomPlay key={room} room={roomById(room) ?? ROOMS[0]} next={next ?? null} onExit={goHome} onNext={() => { if (next) setRoom(next.id); }} />); })()}
         {screen === 'daily' && <DailyPlay onExit={goHome} />}
         {screen === 'profile' && <ProfileScreen onBack={goHome} onPlay={goHome} />}
         {screen === 'player' && (

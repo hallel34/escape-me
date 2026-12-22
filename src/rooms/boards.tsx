@@ -7,6 +7,9 @@ import { buzz } from '../lib/device';
 import { calmMotion } from '../lib/settings';
 
 export interface BoardApi {
+  /** board state that must survive leaving the puzzle (tries, moves), so leaving is never a free reset */
+  memo: unknown; remember: (m: unknown) => void;
+ 
   /** the puzzle is solved */
   solve: () => void;
   /** a real mistake: costs towards the stars. The text says what was wrong and what to try. */
@@ -19,18 +22,18 @@ type P<T> = { p: T; api: BoardApi };
 
 /* ---- 1. cipher wheel ---- */
 function CipherBoard({ p, api }: P<Cipher>) {
-  const [rot, setRot] = useState(0); const [typed, setTyped] = useState('');
+  const wipe = useRef(0); const [rot, setRot] = useState(0); const [typed, setTyped] = useState('');
   const drag = useRef<{ a: number; r: number } | null>(null); const box = useRef<SVGSVGElement>(null);
   const move = (d: number) => { setRot((r) => (r + d + 22) % 22); sfx.turn(); };
   const angle = (e: React.PointerEvent) => { const b = box.current?.getBoundingClientRect(); return b ? (Math.atan2(e.clientY - b.top - b.height / 2, e.clientX - b.left - b.width / 2) * 180) / Math.PI : 0; };
   const type = (c: string) => {
-    if (api.locked || typed.length >= p.word.length) return;
-    const next = typed + c; setTyped(next); sfx.tap();
+    if (api.locked) return; window.clearTimeout(wipe.current); // typing on after a wrong word starts a new one
+    const next = (typed.length >= p.word.length ? '' : typed) + c; setTyped(next); sfx.tap();
     if (next.length < p.word.length) return;
     if (next === p.word) { api.solve(); return; }
     const ok = [...next].filter((x, i) => x === p.word[i]).length;
     api.slip(ok ? `${ok} מתוך ${p.word.length} אותיות במקום. בדקו שוב את האחרות על הגלגל.` : 'אף אות לא במקום. כנראה הגלגל לא מכוון נכון.');
-    window.setTimeout(() => setTyped(''), 700);
+    wipe.current = window.setTimeout(() => setTyped(''), 700);
   };
   const step = 360 / 22;
   // the outer ring is fixed; the inner one turns so that outer[i] faces inner[i - rot]
@@ -86,20 +89,22 @@ function OrderBoard({ p, api }: P<Order>) {
 /* ---- 3. circuit ---- */
 const ARMS: [number, string][] = [[1, 'M20 20V0'], [2, 'M20 20H40'], [4, 'M20 20V40'], [8, 'M20 20H0']];
 function CircuitBoard({ p, api }: P<Circuit>) {
-  const [tiles, setTiles] = useState(p.tiles); const [spin, setSpin] = useState<number[]>(() => p.tiles.map(() => 0)); const [moves, setMoves] = useState(0);
+  const saved = api.memo as { spin?: unknown; moves?: unknown } | undefined; const kept = saved && Array.isArray(saved.spin) && saved.spin.length === p.tiles.length && saved.spin.every((x) => Number.isInteger(x) && x >= 0) && Number.isInteger(saved.moves) ? (saved as { spin: number[]; moves: number }) : null;
+  const [spin, setSpin] = useState<number[]>(() => kept?.spin ?? p.tiles.map(() => 0)); const [moves, setMoves] = useState(kept?.moves ?? 0);
+  const tiles = useMemo(() => p.tiles.map((m, i) => turn(m, spin[i])), [p, spin]);
   const on = useMemo(() => powered(p.w, p.h, tiles, p.source), [p, tiles]); const lit = p.lamps.filter((l) => on.has(l)).length;
   const budget = Math.ceil(p.par * 1.5) + 6;
   const tap = (i: number) => {
-    if (api.locked) return; const next = tiles.map((m, j) => (j === i ? turn(m) : m)); setTiles(next); setSpin((s) => s.map((x, j) => (j === i ? x + 1 : x))); sfx.turn(); buzz(8);
-    const now = powered(p.w, p.h, next, p.source); const l = p.lamps.filter((x) => now.has(x)).length; const m = moves + 1; setMoves(m);
+    if (api.locked) return; const nextSpin = spin.map((x, j) => (j === i ? x + 1 : x)); const next = p.tiles.map((m, j) => turn(m, nextSpin[j])); setSpin(nextSpin); sfx.turn(); buzz(8);
+    const now = powered(p.w, p.h, next, p.source); const l = p.lamps.filter((x) => now.has(x)).length; const m = moves + 1; setMoves(m); api.remember({ spin: nextSpin, moves: m });
     if (l === p.lamps.length) { api.solve(); return; }
     if (l > lit) { sfx.good(l); api.say(l === 1 ? 'נורה ראשונה דולקת!' : `${l} נורות דולקות!`); }
     if (m === budget) api.slip('עברתם את מכסת הסיבובים. התקדמו מהסוללה, חוט אחר חוט.');
   };
   return (
     <div className="bd-circuit">
-      <div className="bd-meter"><span>{lit} מתוך {p.lamps.length} נורות</span><span className={moves > budget ? 'over' : ''}>סיבובים: {moves} / {budget}</span></div>
-      <div className="bd-grid" style={{ gridTemplateColumns: `repeat(${p.w}, 1fr)`, maxWidth: `min(100%, max(${p.w * 50}px, min(${p.w * 84}px, calc(62dvh * ${p.w / p.h}))))` }}>
+      <div className="bd-meter"><span>נורות דולקות: {lit} מתוך {p.lamps.length}</span><span className={moves > budget ? 'over' : ''}>סיבובים: {moves} / {budget}</span></div>
+      <div className="bd-grid" dir="ltr" style={{ gridTemplateColumns: `repeat(${p.w}, 1fr)`, maxWidth: `min(100%, max(${p.w * 50}px, min(${p.w * 84}px, calc(62dvh * ${p.w / p.h}))))` }}>
         {tiles.map((_, i) => { const live = on.has(i); const lamp = p.lamps.includes(i); const src = i === p.source;
           return <button type="button" key={i} data-testid={`tile-${i}`} className={`${live ? 'live' : ''}${lamp ? ' lamp' : ''}${src ? ' src' : ''}`} aria-label={`${src ? 'סוללה' : lamp ? 'נורה' : 'חוט'}, שורה ${Math.floor(i / p.w) + 1} עמודה ${(i % p.w) + 1}, ${live ? 'מחובר' : 'לא מחובר'}`} onClick={() => tap(i)}>
             <svg viewBox="0 0 40 40" aria-hidden="true"><g style={{ transform: `rotate(${spin[i] * 90}deg)` }}>{ARMS.filter(([b]) => p.tiles[i] & b).map(([b, d]) => <path key={b} d={d} />)}</g>{lamp ? <><circle cx="20" cy="20" r="10" /><path className="fil" d="M16 21c1-5 2-5 4 0s3 5 4 0" /></> : src ? <><rect x="11" y="12" width="18" height="17" rx="3" /><path className="bolt" d="M21 14l-5 7h4l-1 6 5-8h-4z" /></> : <circle cx="20" cy="20" r="3.2" />}</svg></button>; })}
@@ -110,13 +115,15 @@ function CircuitBoard({ p, api }: P<Circuit>) {
 
 /* ---- 4. vault ---- */
 function VaultBoard({ p, api }: P<Vault>) {
-  const n = p.code.length; const [cur, setCur] = useState<number[]>([]); const [log, setLog] = useState<number[][]>([]); const [gift, setGift] = useState(0);
+  const n = p.code.length; const [cur, setCur] = useState<number[]>([]); const saved = api.memo as { log?: unknown; gift?: unknown } | undefined;
+  const [log, setLogState] = useState<number[][]>(() => (saved && Array.isArray(saved.log) && saved.log.length < p.tries && saved.log.every((g) => Array.isArray(g) && g.length === n && g.every((d) => Number.isInteger(d))) ? (saved.log as number[][]) : [])); const [gift, setGift] = useState(() => (saved && Number.isInteger(saved.gift) ? Math.min(n - 1, Math.max(0, saved.gift as number)) : 0));
+  const setLog = (l: number[][], g = gift) => { setLogState(l); api.remember({ log: l, gift: g }); };
   const left = p.tries - log.length;
   const press = (d: number) => { if (api.locked) return; if (cur.includes(d)) setCur(cur.filter((x) => x !== d)); else if (cur.length < n) setCur([...cur, d]); sfx.tap(); };
   const go = () => {
     const f = vaultFeedback(p.code, cur); const next = [...log, cur];
     if (f.exact === n) { setLog(next); api.solve(); return; }
-    if (next.length >= p.tries) { const g = Math.min(n - 1, gift + 1); setGift(g); setLog([]); setCur([]); api.slip(`נגמרו הניסיונות. הכספת התאפסה, אבל גיליתם שהקוד מתחיל ב־${p.code.slice(0, g).join(' ')}.`); return; }
+    if (next.length >= p.tries) { const g = Math.min(n - 1, gift + 1); setGift(g); setLog([], g); setCur([]); api.slip(`נגמרו הניסיונות. הכספת התאפסה, אבל גיליתם שהקוד מתחיל ב־${p.code.slice(0, g).join(' ')}.`); return; }
     setLog(next); setCur([]); sfx.knock(f.exact); api.say(`${f.exact} במקום הנכון, ${f.near} שייכות למקום אחר.`);
   };
   return (
@@ -142,7 +149,7 @@ function MelodyBoard({ p, api }: P<Melody>) {
   }, [p]);
   const tap = (n: number) => {
     if (playing || api.locked || !heard) return; sfx.bell(n); buzz(10); setGlow(n); timers.current.push(window.setTimeout(() => setGlow(null), 200));
-    if (n !== p.notes[at]) { api.slip(at ? `${at} הצלילים הראשונים היו נכונים. הקשיבו שוב, הם יחזרו.` : 'הצליל הראשון היה אחר. הקשיבו שוב.'); play(len, 1300); return; }
+    if (n !== p.notes[at]) { api.slip(at ? `${at === 1 ? 'הצליל הראשון היה נכון' : `${at} הצלילים הראשונים היו נכונים`}. הקשיבו שוב, הם יחזרו.` : 'הצליל הראשון היה אחר. הקשיבו שוב.'); play(len, 1300); return; }
     if (at + 1 < len) { setAt(at + 1); return; }
     if (len === p.notes.length) { api.solve(); return; }
     setLen(len + 1); sfx.good(len); api.say('מצוין! עכשיו עם צליל אחד נוסף.'); play(len + 1, 1100);
@@ -151,7 +158,7 @@ function MelodyBoard({ p, api }: P<Melody>) {
     <div className="bd-melody">
       <div className="bd-dots" role="img" aria-label={`סיבוב ${len - p.start + 1} מתוך ${p.notes.length - p.start + 1}`}>{Array.from({ length: p.notes.length }, (_, i) => <i key={i} className={i < at && !playing ? 'on' : i < len ? 'need' : ''} />)}</div>
       <div className="bd-bells">{Array.from({ length: p.bells }, (_, i) => <button type="button" key={i} data-testid={`bell-${i}`} className={glow === i ? 'glow' : ''} style={{ '--h': `${96 - i * 9}px` } as React.CSSProperties} aria-label={`פעמון ${i + 1}`} aria-disabled={playing || !heard} onClick={() => tap(i)}><span /><b>{i + 1}</b></button>)}</div>
-      <p className="bd-state" aria-live="polite">{!heard ? 'לחצו כדי לשמוע את תחילת המנגינה' : playing ? 'מקשיבים ומסתכלים…' : `תורכם: ${len - at} צלילים`}</p>
+      <p className="bd-state" aria-live="polite">{!heard ? 'לחצו כדי לשמוע את תחילת המנגינה' : playing ? 'מקשיבים ומסתכלים…' : `תורכם: ${len - at === 1 ? 'צליל אחד' : `${len - at} צלילים`}`}</p>
       <button type="button" className={heard ? 'btn btn-ghost btn-wide' : 'btn btn-coral btn-big'} data-testid="melody-play" disabled={playing || api.locked} onClick={() => play(len)}><Icon name={heard ? 'refresh' : 'play'} size={20} /> {heard ? 'להשמיע שוב' : 'השמעת המנגינה'}</button>
     </div>
   );
@@ -183,19 +190,19 @@ function ScalesBoard({ p, api }: P<Scales>) {
 
 /* ---- 7. word ---- */
 function WordBoard({ p, api }: P<Word>) {
-  const [use, setUse] = useState<number[]>([]);
+  const [use, setUse] = useState<number[]>([]); const wipe = useRef(0);
   const add = (i: number) => {
-    if (api.locked || use.length >= p.word.length || use.includes(i)) return; const next = [...use, i]; setUse(next); sfx.tap();
+    if (api.locked) return; const full = use.length >= p.word.length; if (!full && use.includes(i)) return; window.clearTimeout(wipe.current); const next = full ? [i] : [...use, i]; setUse(next); sfx.tap();
     if (next.length < p.word.length) return; const w = next.map((x) => p.tiles[x]).join('');
     if (w === p.word) { api.solve(); return; }
     const ok = [...w].filter((c, k) => c === p.word[k]).length;
-    api.slip(ok ? `${ok} אותיות כבר במקום הנכון. קראו שוב את ההגדרה.` : 'זו לא המילה. חשבו מה מסתתר מאחורי ההגדרה.'); window.setTimeout(() => setUse([]), 800);
+    api.slip(ok ? `${ok === 1 ? 'אות אחת כבר' : `${ok} אותיות כבר`} במקום הנכון. קראו שוב את ההגדרה.` : 'זו לא המילה. חשבו מה מסתתר מאחורי ההגדרה.'); wipe.current = window.setTimeout(() => setUse([]), 800);
   };
   return (
     <div className="bd-wordb">
       <blockquote>{p.clue}</blockquote>
       <div className="bd-word big">{[...p.word].map((_, i) => <button type="button" key={i} disabled={use[i] === undefined || api.locked} aria-label={use[i] === undefined ? `מקום ${i + 1} ריק` : `הסרת ${p.tiles[use[i]]}`} className={i === use.length ? 'now' : ''} onClick={() => { setUse(use.filter((_x, k) => k !== i)); sfx.slide(); }}>{use[i] === undefined ? '' : p.tiles[use[i]]}</button>)}</div>
-      <div className="bd-tiles">{p.tiles.map((c, i) => <button type="button" key={i} data-testid={`letter-${i}`} data-letter={c} disabled={use.includes(i)} style={{ '--r': `${((i * 37) % 9) - 4}deg` } as React.CSSProperties} onClick={() => add(i)}>{c}</button>)}</div>
+      <div className="bd-tiles">{p.tiles.map((c, i) => <button type="button" key={i} data-testid={`letter-${i}`} data-letter={c} disabled={use.length < p.word.length && use.includes(i)} style={{ '--r': `${((i * 37) % 9) - 4}deg` } as React.CSSProperties} onClick={() => add(i)}>{c}</button>)}</div>
     </div>
   );
 }
@@ -239,7 +246,7 @@ export function Board({ p, api }: { p: Puzzle; api: BoardApi }) {
 /** the solution in one line, for the "how it worked" card after solving */
 export function answerLine(p: Puzzle): string {
   switch (p.kind) {
-    case 'cipher': return `המילה הייתה "${p.word}".`; case 'word': return `המילה: ${p.shown}.`; case 'vault': return `הקוד: ${p.code.join(' ')}.`; case 'order': return p.solution.map((i) => p.items[i]).join(', ') + '.';
+    case 'cipher': return `המילה הייתה "${p.shown}".`; case 'word': return `המילה: ${p.shown}.`; case 'vault': return `הקוד: ${p.code.join(' ')}.`; case 'order': return p.solution.map((i) => p.items[i]).join(', ') + '.';
     case 'scales': return `${p.answer.map((i) => p.weights[i]).join(' + ')} = ${p.target + p.extra}${p.extra ? ` (${p.target} + ${p.extra})` : ''}`; case 'melody': return `זכרתם ${p.notes.length} צלילים ברצף.`; case 'circuit': return `${p.lamps.length === 1 ? 'הנורה דולקת' : `כל ${p.lamps.length} הנורות דולקות`}.`; case 'pattern': return `בסיבוב האחרון: ${p.rounds[p.rounds.length - 1].rule}.`;
   }
 }

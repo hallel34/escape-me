@@ -6,6 +6,7 @@ import { DEMO_CONFIG } from '../demo';
 import {
   CODE_MAX, CODE_MIN, SAVE_ERROR_TEXT, SHARE_LINK_SAFE_LENGTH, defaultWorld, encodeConfig, exportJSON,
   firstFreeHotspot, hasRecording, normalizeConfig, parseImportedDetailed, sanitizeInRoom, saveDraft, spotKey, spotUses, stripHeavy,
+  setDraftFlush,
 } from '../store';
 import type { SpotUse } from '../store';
 import { NAME_VAR, checkReadiness, deepFill, hasDemoMarker, stageStatus } from '../validation';
@@ -114,12 +115,15 @@ export default function Creator({ initial, initialStep = 0, onSave, onPlay, onBa
   useEffect(() => {
     if (firstRender.current) { firstRender.current = false; return; }
     // The DRAFT is saved in whatever state it is (4 stages, no name…) together with the wizard step (QA-01).
-    const id = window.setTimeout(() => {
-      const r = saveDraft(draft, step);
+    const write = () => {
+      window.clearTimeout(id); setDraftFlush(null); const r = saveDraft(draft, step);
       setSavedAt(r.ok); // "נשמר" only after the write succeeded
       setStorageError(r.ok ? null : SAVE_ERROR_TEXT[r.reason]);
-    }, 600);
-    return () => window.clearTimeout(id);
+    };
+    const id = window.setTimeout(write, 600);
+    // leaving the page or the screen before that writes at once
+    setDraftFlush(write); window.addEventListener('pagehide', write);
+    return () => { window.clearTimeout(id); window.removeEventListener('pagehide', write); };
   }, [draft, step]);
 
   const selected = draft.stageOrder;

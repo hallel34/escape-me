@@ -11,7 +11,7 @@
 .home-title { margin: 0; direction: ltr; text-align: right; font-weight: 900; font-size: clamp(56px, 18vw, 80px); line-height: 1; color: var(--brass-hi); text-shadow: 0 4px 26px rgba(12, 9, 14, .85); }
 .home-line { margin: 0 0 8px; font-size: 19px; line-height: 1.45; color: var(--cream); max-width: 25em; text-wrap: balance; text-shadow: 0 1px 12px #0C090E; }
 .home-actions { display: flex; flex-direction: column; gap: 10px; }
-.home-play, .home-make { min-height: 66px; } .home-play b, .home-make b { display: block; font-size: 20px; line-height: 1.25; } .home-play small, .home-make small { display: block; font-size: 14.5px; font-weight: 500; opacity: .88; }
+.home-play, .home-make { min-height: 66px; } .home-play b, .home-make b { display: block; font-size: 20px; line-height: 1.25; } .home-play small, .home-make small { display: block; font-size: 14.5px; font-weight: 500; opacity: .88; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .home-play > span, .home-make > span { min-width: 0; }
 .home-make { justify-content: flex-start; text-align: right; } .home-make b { font-size: 18px; } .home-make svg { flex: none; color: var(--brass); }
 .home-row { display: flex; flex-wrap: wrap; gap: 8px; } .home-row .btn { flex: 1 1 auto; font-size: 15px; padding-inline: 12px; background: rgba(18,13,22,.55); }
 .home-create-link { min-height: 44px; background: none; border: 0; cursor: pointer; font-size: 15px; color: var(--cream-2); text-decoration: underline; text-underline-offset: 4px; }

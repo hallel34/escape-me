@@ -31,7 +31,7 @@ const wrap = (n: number): number => ((n % 22) + 22) % 22;
 export const shiftLetter = (c: string, by: number): string => HEB[wrap(HEB.indexOf(c) + by)];
 
 /* 1 — cipher wheel */
-export interface Cipher { kind: 'cipher'; word: string; clue: string; shift: number; cipher: string; step: number; key: string }
+export interface Cipher { kind: 'cipher'; word: string; /** with final letters */ shown: string; clue: string; shift: number; cipher: string; step: number; key: string }
 function cipher(r: R, level: Level, t: Theme): Cipher {
   const len = level === 1 ? [3, 4] : level === 2 ? [4, 5] : [4, 6];
   const pool = t.words.filter((x) => x.w.length >= len[0] && x.w.length <= len[1]);
@@ -43,7 +43,7 @@ function cipher(r: R, level: Level, t: Theme): Cipher {
   const b = int(r, 4, 9);
   const key = level <= 2 ? `כוונו את הגלגל כך שמול האות ${shiftLetter(a, shift)} שבחוץ תעמוד האות ${a} שבפנים.`
     : `הזיזו את הגלגל קדימה. מספר הצעדים: ${shift + b} פחות ${b}.${step ? ' אחרי כל אות, סובבו עוד צעד אחד.' : ''}`;
-  return { kind: 'cipher', word, clue, shift, cipher: enc, step, key };
+  return { kind: 'cipher', word, shown: w, clue, shift, cipher: enc, step, key };
 }
 
 /* 2 — put in order by clues */
@@ -257,11 +257,11 @@ export const SKILL_NAME: Record<Skill, string> = { language: 'שפה', logic: '�
 export function hintsFor(p: Puzzle): [string, string, string] {
   switch (p.kind) {
     case 'cipher': return [`הרמז למילה: ${p.clue}.`, `כוונו את הגלגל עד שמול ${shiftLetter('א', p.shift)} שבחוץ תעמוד א שבפנים.`, `המילה מתחילה באות ${p.word[0]}${p.word.length > 3 ? ` ומסתיימת באות ${p.word[p.word.length - 1]}` : ''}.`];
-    case 'order': { const first = p.clues[0]; return ['התחילו מהרמז שמשאיר הכי מעט אפשרויות.', `נסו קודם את הרמז: "${clueText(first, p.items)}"`, `במקום הראשון עומד ה${p.items[p.solution[0]]}.`]; }
+    case 'order': { const all = permutations(p.items.length); const left = (c: Clue) => all.filter((x) => clueHolds(c, x)).length; const first = [...p.clues].sort((a, b) => left(a) - left(b))[0]; return ['התחילו מהרמז שמשאיר הכי מעט אפשרויות.', `נסו קודם את הרמז: "${clueText(first, p.items)}"`, `במקום הראשון עומד ה${p.items[p.solution[0]]}.`]; }
     case 'circuit': return ['התחילו מהסוללה והתקדמו חוט אחר חוט. אל תדלגו.', 'אריחים בפינות ובשוליים קלים יותר: אין טעם לכוון חוט אל מחוץ ללוח.', 'התחילו מהנורה וחזרו אחורה: לכל נורה יש רק חוט אחד שנכנס אליה.'];
-    case 'vault': return ['התחילו מספרות שונות לגמרי בשני הניסיונות הראשונים. כך תגלו מהר אילו ספרות שייכות.', `הספרה ${p.code[p.code.length - 1]} נמצאת בקוד.`, `הספרה הראשונה בקוד היא ${p.code[0]}.`];
+    case 'vault': return ['בכל ניסיון החליפו ספרה אחת בלבד. אם התגובה השתנתה, תדעו בזכות מי.', `הספרה ${p.code[p.code.length - 1]} נמצאת בקוד.`, `הספרה הראשונה בקוד היא ${p.code[0]}.`];
     case 'melody': return ['אמרו את מספרי הפעמונים בקול בזמן שהם מנגנים.', 'חלקו את המנגינה לזוגות. קל יותר לזכור זוגות.', `המנגינה המלאה מתחילה בפעמונים ${p.notes.slice(0, 3).map((n) => n + 1).join(', ')}.`];
-    case 'scales': return [p.extra ? `שימו לב: ליד החפץ כבר מונחת משקולת של ${p.extra}. חברו אותה למשקל החפץ.` : 'התחילו מהמשקולת הכבדה ביותר שלא עוברת את משקל החפץ.', `צריך בדיוק ${p.answer.length} משקולות.`, `אחת מהן היא ${p.weights[p.answer[p.answer.length - 1]]}.`];
+    case 'scales': return [p.extra ? `שימו לב: ליד החפץ כבר מונחת משקולת של ${p.extra}. חברו אותה למשקל החפץ.` : 'בחרו משקולת אחת, חסרו אותה ממשקל החפץ, וחפשו מה משלים את ההפרש.', `צריך בדיוק ${p.answer.length} משקולות.`, `אחת מהן היא ${p.weights[p.answer[p.answer.length - 1]]}.`];
     case 'word': return [`במילה יש ${p.word.length} אותיות.`, `המילה מתחילה באות ${p.word[0]}.`, `שתי האותיות הראשונות הן ${p.word.slice(0, 2)}, והאחרונה ${p.word[p.word.length - 1]}.`];
     case 'pattern': return ['הסתכלו רק על הצורות והתעלמו מכל השאר. אחר כך רק על הכמות.', 'קראו את הסדרה בקול. האוזן שומעת חזרות שהעין מפספסת.', 'השוו את התמונה הראשונה לרביעית: לעיתים קרובות התבנית חוזרת אחרי שלושה צעדים.'];
   }

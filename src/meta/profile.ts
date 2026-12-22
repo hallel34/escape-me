@@ -77,7 +77,8 @@ export function award(p: Profile, f: Finish): { profile: Profile; gains: Gains }
   } else if (f.type === 'daily') {
     if (n.daily.days[f.date] !== undefined) return { profile: p, gains: none };
     const gap = n.daily.last ? dayNumber(f.date) - dayNumber(n.daily.last) : 0;
-    n.daily.streak = gap === 1 ? n.daily.streak + 1 : 1; n.daily.best = Math.max(n.daily.best, n.daily.streak); n.daily.last = f.date;
+    // a day before the last one (the device clock was moved back) never breaks the streak
+    if (!n.daily.last || gap > 0) { n.daily.streak = gap === 1 ? n.daily.streak + 1 : 1; n.daily.best = Math.max(n.daily.best, n.daily.streak); n.daily.last = f.date; }
     n.daily.days = Object.fromEntries([...Object.entries(n.daily.days), [f.date, f.stars] as [string, number]].slice(-60));
     lines.push({ text: 'האתגר היומי', xp: 50 }, { text: `${f.stars} כוכבים`, xp: f.stars * 10 });
     if (n.daily.streak > 1) lines.push({ text: `${n.daily.streak} ימים ברצף`, xp: Math.min(7, n.daily.streak) * 5 });
@@ -129,7 +130,7 @@ export function readProfile(raw: unknown): Profile {
     daily: { last: /^\d{4}-\d\d-\d\d$/.test(String(d.last)) ? String(d.last) : '', streak: num(d.streak), best: num(d.best), days: nums(d.days) },
     skills: Object.fromEntries((Object.keys(SKILL_NAME) as Skill[]).flatMap((k) => { const x = obj(obj(r.skills)[k]) as { solved?: number; perfect?: number }; return num(x.solved) ? [[k, { solved: num(x.solved), perfect: Math.min(num(x.solved), num(x.perfect)) }]] : []; })),
     kinds: nums(r.kinds), badges: Object.fromEntries(Object.entries(nums(r.badges)).filter(([k]) => BADGES.some((b) => b.id === k))),
-    history: Array.isArray(r.history) ? r.history.filter((h) => !!h && typeof h === 'object' && typeof h.title === 'string' && Number.isFinite(h.at)).slice(0, 40).map((h) => ({ ...h, stars: num(h.stars), max: num(h.max), seconds: num(h.seconds) })) : [],
+    history: Array.isArray(r.history) ? r.history.filter((h) => !!h && typeof h === 'object' && typeof h.title === 'string' && Number.isFinite(h.at) && h.at > 0 && h.at < 8e15).slice(0, 40).map((h) => ({ ...h, stars: num(h.stars), max: num(h.max), seconds: num(h.seconds) })) : [],
     seen: Array.isArray(r.seen) ? r.seen.filter((x) => typeof x === 'string').slice(-200) : [],
   };
 }
